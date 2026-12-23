@@ -2,6 +2,7 @@ package com.matias.budspop.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Intent
@@ -21,8 +22,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,18 +38,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -76,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.ThemeMode
@@ -84,6 +83,14 @@ import com.matias.budspop.overlay.OverlayController
 import com.matias.budspop.service.BudsNotificationListenerService
 import java.io.File
 import kotlin.math.roundToInt
+
+private data class PairedDeviceInfo(
+    val name: String,
+    val address: String,
+    val btClass: BluetoothClass?,
+    val isHeadphoneDefault: Boolean,
+    val categoryLabel: String
+)
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,7 +121,7 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
     config: BudsConfig,
@@ -156,7 +163,7 @@ private fun SettingsScreen(
         hasNotifPerm = isNotificationListenerEnabled(context)
     }
 
-    val pairedNames = remember(hasBtPerm) { loadPairedDeviceNames(context) }
+    val pairedDevices = remember(hasBtPerm) { loadPairedDevices(context) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface
@@ -169,7 +176,6 @@ private fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Header
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "BudsPop",
@@ -183,7 +189,6 @@ private fun SettingsScreen(
                 )
             }
 
-            // Primary Preview CTA
             Button(
                 onClick = {
                     if (!Settings.canDrawOverlays(context)) {
@@ -201,6 +206,7 @@ private fun SettingsScreen(
                                 left = 94,
                                 right = 91,
                                 case = 78,
+                                forceDetailedLayout = true,
                                 isFromFastPair = true
                             ),
                             force = true,
@@ -218,8 +224,8 @@ private fun SettingsScreen(
                 Text("Probar Tarjeta (Preview)", fontWeight = FontWeight.SemiBold)
             }
 
-            // Theme Mode Selector (Sistema / Claro / Oscuro)
-            CleanSection(title = "Apariencia") {
+            // Appearance & Glassmorphism
+            CleanSection(title = "Apariencia y Glassmorphism") {
                 Text(
                     text = "Tema",
                     style = MaterialTheme.typography.labelLarge,
@@ -247,7 +253,27 @@ private fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Difuminado (Blur)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Opacidad de tarjeta", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${(config.cardOpacity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = config.cardOpacity,
+                    onValueChange = { onConfigChange(config.copy(cardOpacity = it)) },
+                    valueRange = 0.20f..0.80f
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Difuminado de fondo (Blur)", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${config.blurRadiusDp.roundToInt()} dp",
                         style = MaterialTheme.typography.bodyMedium,
@@ -340,7 +366,7 @@ private fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (activePath != null) File(activePath).name else "Redmi Buds 6 Play (Oficial)",
+                            text = if (activePath != null) File(activePath).name else "Modelo 3D Buds (Por defecto)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -354,7 +380,7 @@ private fun SettingsScreen(
                         IconButton(onClick = {
                             onConfigChange(
                                 config.copy(
-                                    visualMode = VisualMode.IMAGE,
+                                    visualMode = VisualMode.MODEL_3D,
                                     customImagePath = null,
                                     customVideoPath = null,
                                     customModelPath = null
@@ -367,52 +393,86 @@ private fun SettingsScreen(
                 }
             }
 
-            // Target Bluetooth Device
-            CleanSection(title = "Dispositivo Bluetooth") {
-                OutlinedTextField(
-                    value = config.targetDeviceName,
-                    onValueChange = { onConfigChange(config.copy(targetDeviceName = it)) },
-                    label = { Text("Nombre del dispositivo") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+            // Paired Bluetooth Devices with individual toggles
+            CleanSection(title = "Dispositivos Bluetooth") {
+                Text(
+                    text = "Solo los auriculares activados disparan el pop-up. Los altavoces y autos se ignoran automáticamente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (pairedNames.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        pairedNames.forEach { name ->
-                            FilterChip(
-                                selected = config.targetDeviceName.equals(name, ignoreCase = true),
-                                onClick = { onConfigChange(config.copy(targetDeviceName = name)) },
-                                label = { Text(name) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.Bluetooth,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (pairedDevices.isEmpty()) {
+                    Text(
+                        text = if (hasBtPerm) "No hay dispositivos vinculados." else "Concede permiso de Bluetooth para ver tus dispositivos.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    pairedDevices.forEach { dev ->
+                        val isEnabled = when {
+                            dev.address in config.blockedDevices -> false
+                            dev.address in config.allowedDevices -> true
+                            else -> dev.isHeadphoneDefault
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        dev.isHeadphoneDefault -> Icons.Rounded.Headphones
+                                        dev.categoryLabel.contains("Altavoz") -> Icons.Rounded.Speaker
+                                        else -> Icons.Rounded.Bluetooth
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = dev.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = dev.categoryLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = isEnabled,
+                                onCheckedChange = { checked ->
+                                    val newAllowed = config.allowedDevices.toMutableSet()
+                                    val newBlocked = config.blockedDevices.toMutableSet()
+                                    if (checked) {
+                                        newAllowed.add(dev.address)
+                                        newBlocked.remove(dev.address)
+                                    } else {
+                                        newBlocked.add(dev.address)
+                                        newAllowed.remove(dev.address)
+                                    }
+                                    onConfigChange(
+                                        config.copy(
+                                            allowedDevices = newAllowed,
+                                            blockedDevices = newBlocked,
+                                            targetDeviceName = if (checked) dev.name else config.targetDeviceName
+                                        )
                                     )
                                 }
                             )
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Mostrar para cualquier auricular", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = config.matchAnyAudioDevice,
-                        onCheckedChange = { onConfigChange(config.copy(matchAnyAudioDevice = it)) }
-                    )
                 }
             }
 
@@ -529,10 +589,20 @@ private fun isNotificationListenerEnabled(context: android.content.Context): Boo
 }
 
 @SuppressLint("MissingPermission")
-private fun loadPairedDeviceNames(context: android.content.Context): List<String> {
+private fun loadPairedDevices(context: android.content.Context): List<PairedDeviceInfo> {
     if (!checkBtPermission(context)) return emptyList()
     val bm = context.getSystemService(BluetoothManager::class.java) ?: return emptyList()
     return runCatching {
-        bm.adapter?.bondedDevices?.mapNotNull { it.name?.takeIf { n -> n.isNotBlank() } }?.distinct() ?: emptyList()
+        bm.adapter?.bondedDevices?.mapNotNull { dev ->
+            val name = dev.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val btClass = dev.bluetoothClass
+            PairedDeviceInfo(
+                name = name,
+                address = dev.address ?: name,
+                btClass = btClass,
+                isHeadphoneDefault = BluetoothClassFilter.isHeadphoneOrEarbuds(btClass),
+                categoryLabel = BluetoothClassFilter.describe(btClass)
+            )
+        }?.sortedByDescending { it.isHeadphoneDefault } ?: emptyList()
     }.getOrDefault(emptyList())
 }

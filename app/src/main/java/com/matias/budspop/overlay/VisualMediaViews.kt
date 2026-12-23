@@ -1,5 +1,6 @@
 package com.matias.budspop.overlay
 
+import android.content.Context
 import android.net.Uri
 import android.opengl.Matrix
 import android.view.Choreographer
@@ -46,37 +47,57 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.nio.ByteBuffer
 
+object GlbAssetCache {
+    @Volatile
+    private var defaultBytes: ByteArray? = null
+
+    fun prewarm(context: Context) {
+        if (defaultBytes != null) return
+        Thread {
+            getDefaultBytes(context.applicationContext)
+        }.start()
+    }
+
+    fun getDefaultBytes(context: Context): ByteArray? {
+        defaultBytes?.let { return it }
+        return runCatching {
+            context.assets.open("models/default_buds.glb").use { it.readBytes() }
+        }.getOrNull()?.also { defaultBytes = it }
+    }
+}
+
 @Composable
 fun VisualShowcaseContent(
     config: BudsConfig,
     modifier: Modifier = Modifier
 ) {
     when (config.visualMode) {
-        VisualMode.MODEL_3D -> {
-            val modelPath = config.customModelPath
-            if (modelPath != null && File(modelPath).exists()) {
-                Filament3DView(modelPath = modelPath, modifier = modifier)
-            } else {
-                ImageShowcaseView(customImagePath = config.customImagePath, modifier = modifier)
-            }
-        }
+        VisualMode.MODEL_3D -> Filament3DView(
+            customModelPath = config.customModelPath,
+            modifier = modifier
+        )
         VisualMode.VIDEO -> {
             val videoPath = config.customVideoPath
             if (videoPath != null && File(videoPath).exists()) {
                 VideoLoopView(videoPath = videoPath, modifier = modifier)
             } else {
-                ImageShowcaseView(customImagePath = config.customImagePath, modifier = modifier)
+                Filament3DView(customModelPath = config.customModelPath, modifier = modifier)
             }
         }
         VisualMode.IMAGE -> {
-            ImageShowcaseView(customImagePath = config.customImagePath, modifier = modifier)
+            val imagePath = config.customImagePath
+            if (imagePath != null && File(imagePath).exists()) {
+                ImageShowcaseView(imagePath = imagePath, modifier = modifier)
+            } else {
+                Filament3DView(customModelPath = config.customModelPath, modifier = modifier)
+            }
         }
     }
 }
 
 @Composable
 fun Filament3DView(
-    modelPath: String,
+    customModelPath: String?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -86,7 +107,7 @@ fun Filament3DView(
         }
     }
 
-    DisposableEffect(modelPath) {
+    DisposableEffect(customModelPath) {
         val engine = Engine.create()
         val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK).apply {
             isOpaque = false
@@ -106,18 +127,26 @@ fun Filament3DView(
         val keyLight = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.98f, 0.95f)
-            .intensity(105_000.0f)
+            .intensity(110_000.0f)
             .direction(-0.4f, -0.7f, -0.6f)
             .build(engine, keyLight)
         modelViewer.scene.addEntity(keyLight)
 
+        val fillLight = EntityManager.get().create()
+        LightManager.Builder(LightManager.Type.DIRECTIONAL)
+            .color(0.8f, 0.9f, 1.0f)
+            .intensity(45_000.0f)
+            .direction(0.6f, 0.3f, 0.5f)
+            .build(engine, fillLight)
+        modelViewer.scene.addEntity(fillLight)
+
         val ibl = IndirectLight.Builder()
-            .irradiance(1, floatArrayOf(0.55f, 0.58f, 0.65f))
-            .intensity(32_000.0f)
+            .irradiance(1, floatArrayOf(0.6f, 0.62f, 0.68f))
+            .intensity(34_000.0f)
             .build(engine)
         modelViewer.scene.indirectLight = ibl
 
-        val glbBytes = runCatching { File(modelPath).readBytes() }.getOrNull()
+        val glbBytes = loadGlbBytes(context, customModelPath)
         val baseTransform = FloatArray(16)
         var hasBaseTransform = false
 
@@ -146,7 +175,7 @@ fun Filament3DView(
 
                 if (hasBaseTransform) {
                     val elapsedSec = (frameTimeNanos - startNanos) / 1_000_000_000.0f
-                    val angleDeg = (elapsedSec * 30.0f) % 360.0f
+                    val angleDeg = (elapsedSec * 32.0f) % 360.0f
                     Matrix.setIdentityM(rotMatrix, 0)
                     Matrix.rotateM(rotMatrix, 0, angleDeg, 0f, 1f, 0f)
                     Matrix.multiplyMM(finalMatrix, 0, rotMatrix, 0, baseTransform, 0)
@@ -169,8 +198,11 @@ fun Filament3DView(
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             modelViewer.destroyModel()
             modelViewer.scene.remove(keyLight)
+            modelViewer.scene.remove(fillLight)
             engine.destroyEntity(keyLight)
+            engine.destroyEntity(fillLight)
             EntityManager.get().destroy(keyLight)
+            EntityManager.get().destroy(fillLight)
             engine.destroyIndirectLight(ibl)
             uiHelper.detach()
         }
@@ -180,6 +212,16 @@ fun Filament3DView(
         factory = { textureView },
         modifier = modifier
     )
+}
+
+private fun loadGlbBytes(context: Context, customPath: String?): ByteArray? {
+    if (customPath != null) {
+        val file = File(customPath)
+        if (file.exists()) {
+            return runCatching { file.readBytes() }.getOrNull()
+        }
+    }
+    return GlbAssetCache.getDefaultBytes(context)
 }
 
 @Composable
@@ -230,7 +272,7 @@ fun VideoLoopView(
 
 @Composable
 fun ImageShowcaseView(
-    customImagePath: String?,
+    imagePath: String,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -244,29 +286,13 @@ fun ImageShowcaseView(
     val alpha = remember { Animatable(0f) }
     val offsetY = remember { Animatable(18f) }
 
-    LaunchedEffect(customImagePath) {
+    LaunchedEffect(imagePath) {
+        launch { alpha.animateTo(1f, tween(220)) }
         launch {
-            alpha.animateTo(1f, tween(260))
+            scale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
         }
         launch {
-            scale.animateTo(
-                1f,
-                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-        launch {
-            offsetY.animateTo(
-                0f,
-                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-    }
-
-    val modelData: Any = remember(customImagePath) {
-        if (customImagePath != null && File(customImagePath).exists()) {
-            File(customImagePath)
-        } else {
-            "file:///android_asset/images/redmi_buds_6_play.png"
+            offsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
         }
     }
 
@@ -276,7 +302,7 @@ fun ImageShowcaseView(
     ) {
         AsyncImage(
             model = ImageRequest.Builder(context)
-                .data(modelData)
+                .data(File(imagePath))
                 .crossfade(false)
                 .build(),
             imageLoader = imageLoader,

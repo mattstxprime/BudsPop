@@ -13,6 +13,7 @@ import android.util.Log
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BluetoothBatteryCache
 import com.matias.budspop.battery.BluetoothBatteryReader
+import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
@@ -25,13 +26,22 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         Log.d(TAG, "Received action=$action")
 
         if (action == ACTION_TEST_POPUP) {
-            val baseConfig = BudsPrefs(context).load()
+            val prefs = BudsPrefs(context)
+            val baseConfig = prefs.load()
+            val btClassInt = intent.getIntExtra("bt_class", -1)
+            val deviceName = intent.getStringExtra("device_name") ?: baseConfig.targetDeviceName
+
+            if (btClassInt != -1 && !prefs.isDeviceAllowed(null, deviceName, null, rawClassInt = btClassInt)) {
+                Log.i(TAG, "Blocked test popup for non-headphone bt_class=$btClassInt ($deviceName)")
+                return
+            }
+
             val themeArg = intent.getStringExtra("theme_mode")
             val overrideConfig = if (themeArg != null) {
                 val parsedTheme = runCatching { ThemeMode.valueOf(themeArg.uppercase()) }.getOrNull()
                 if (parsedTheme != null) baseConfig.copy(themeMode = parsedTheme) else baseConfig
             } else baseConfig
-            val deviceName = intent.getStringExtra("device_name") ?: baseConfig.targetDeviceName
+
             val left = intent.getIntExtra("left", 92).takeIf { it in 0..100 }
             val right = intent.getIntExtra("right", 88).takeIf { it in 0..100 }
             val caseLevel = intent.getIntExtra("case", 74).takeIf { it in 0..100 }
@@ -44,6 +54,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                     right = right,
                     case = caseLevel,
                     single = single,
+                    forceDetailedLayout = left != null || right != null || caseLevel != null,
                     isFromFastPair = true
                 ),
                 force = true,
@@ -52,18 +63,23 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             return
         }
 
-        val device = extractDevice(intent)
+        val device = extractDevice(intent) ?: return
+        val prefs = BudsPrefs(context)
+        val deviceName = runCatching { device.name }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: prefs.load().targetDeviceName
+        val btClass = runCatching { device.bluetoothClass }.getOrNull()
 
         if (action == "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED") {
             val level = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
-            if (device != null && level in 0..100) {
+            if (level in 0..100) {
                 BluetoothBatteryCache.put(device.address, level)
             }
             return
         }
 
         if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
-            if (device != null && matchesTarget(context, device)) {
+            if (prefs.isDeviceAllowed(device.address, deviceName, btClass)) {
                 OverlayController.dismiss()
             }
             return
@@ -78,31 +94,29 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             else -> false
         }
 
-        if (!isConnectedEvent || device == null) return
-        if (!matchesTarget(context, device)) return
+        if (!isConnectedEvent) return
 
-        val deviceName = runCatching { device.name }.getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: BudsPrefs(context).load().targetDeviceName
+        if (!prefs.isDeviceAllowed(device.address, deviceName, btClass)) {
+            Log.d(TAG, "Ignored device=$deviceName class=${BluetoothClassFilter.describe(btClass)}")
+            return
+        }
 
-        val level = BluetoothBatteryReader.readLevel(device)
-        OverlayController.show(
-            context = context,
-            batteryState = BatteryState(
-                deviceName = deviceName,
-                single = level,
-                isFromFastPair = false
-            )
-        )
-    }
+        val cacheKey = device.address ?: deviceName
+        val metadataState = BluetoothBatteryReader.readDetailedMetadata(device, deviceName)
+        val state = if (metadataState != null) {
+            prefs.saveDetailedBattery(cacheKey, metadataState.left, metadataState.right, metadataState.case)
+            metadataState
+        } else {
+            prefs.getCachedDetailedBattery(cacheKey, deviceName)
+                ?: BatteryState(
+                    deviceName = deviceName,
+                    single = BluetoothBatteryReader.readLevel(device),
+                    forceDetailedLayout = false,
+                    isFromFastPair = false
+                )
+        }
 
-    @SuppressLint("MissingPermission")
-    private fun matchesTarget(context: Context, device: BluetoothDevice): Boolean {
-        val config = BudsPrefs(context).load()
-        if (config.matchAnyAudioDevice) return true
-        val name = runCatching { device.name }.getOrNull().orEmpty()
-        return config.targetDeviceName.isNotBlank() &&
-            name.contains(config.targetDeviceName, ignoreCase = true)
+        OverlayController.show(context = context, batteryState = state)
     }
 
     private fun extractDevice(intent: Intent): BluetoothDevice? {

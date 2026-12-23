@@ -48,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -102,7 +101,7 @@ fun BudsPopupOverlay(
     LaunchedEffect(batteryState.timestamp, config.displayDurationMs) {
         delay(config.displayDurationMs)
         visible = false
-        delay(280)
+        delay(240)
         onDismiss()
     }
 
@@ -119,51 +118,55 @@ fun BudsPopupOverlay(
                 enter = slideInVertically(
                     initialOffsetY = { it / 2 },
                     animationSpec = spring(
-                        dampingRatio = 0.78f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(tween(220)) + scaleIn(
-                    initialScale = 0.95f,
-                    animationSpec = spring(
                         dampingRatio = 0.80f,
-                        stiffness = Spring.StiffnessMediumLow
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ) + fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMedium
                     )
                 ),
                 exit = slideOutVertically(
                     targetOffsetY = { it / 2 },
-                    animationSpec = tween(220)
-                ) + fadeOut(tween(180))
+                    animationSpec = tween(200)
+                ) + fadeOut(tween(160))
             ) {
+                val baseAlpha = config.cardOpacity.coerceIn(0.20f, 0.80f)
+                val bottomAlpha = (baseAlpha + 0.08f).coerceAtMost(0.86f)
+
                 val cardBgBrush = if (isDark) {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xDC18181C),
-                            Color(0xEC121216)
+                            Color(0xFF18181C).copy(alpha = baseAlpha),
+                            Color(0xFF101014).copy(alpha = bottomAlpha)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xE2FFFFFF),
-                            Color(0xEEF4F4F8)
+                            Color(0xFFFFFFFF).copy(alpha = baseAlpha),
+                            Color(0xFFF2F3F7).copy(alpha = bottomAlpha)
                         )
                     )
                 }
 
                 val primaryText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111318)
-                val secondaryText = if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
+                val secondaryText = if (isDark) Color(0xFFD4D4D8) else Color(0xFF3F3F46)
                 val cardShape = RoundedCornerShape(30.dp)
 
-                // Borderless translucent glass card
+                // High-transparency borderless glass card (window blur behind is handled by WindowManager)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
                         .clip(cardShape)
+                        .background(cardBgBrush)
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (dragOffsetY > 85f) {
+                                    if (dragOffsetY > 80f) {
                                         visible = false
                                         onDismiss()
                                     } else {
@@ -176,22 +179,14 @@ fun BudsPopupOverlay(
                             )
                         }
                 ) {
-                    // Diffused glass backdrop layer (no hard borders)
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(cardBgBrush)
-                            .blur((config.blurRadiusDp * 0.45f).dp)
-                    )
-
-                    // Soft ambient accent wash at top center
+                    // Subtle radial accent tint without any hard edges
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        accent.copy(alpha = if (isDark) 0.14f else 0.10f),
+                                        accent.copy(alpha = if (isDark) 0.12f else 0.08f),
                                         Color.Transparent
                                     )
                                 )
@@ -204,7 +199,6 @@ fun BudsPopupOverlay(
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Top bar: subtle drag pill + dismiss icon
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
@@ -232,17 +226,15 @@ fun BudsPopupOverlay(
                             }
                         }
 
-                        // Centered Visual Showcase (Official PNG / Video / User GLB)
                         VisualShowcaseContent(
                             config = config,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(168.dp)
+                                .height(164.dp)
                         )
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Device Name & Status
                         Text(
                             text = batteryState.deviceName,
                             color = primaryText,
@@ -270,7 +262,6 @@ fun BudsPopupOverlay(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Battery Indicators (L / R / Estuche)
                         BatteryRowSection(
                             batteryState = batteryState,
                             accent = accent,
@@ -293,9 +284,9 @@ private fun BatteryRowSection(
     primaryText: Color,
     secondaryText: Color
 ) {
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.045f)
+    val pillBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
 
-    if (batteryState.hasDetailedLevels) {
+    if (batteryState.hasDetailedLevels || batteryState.forceDetailedLayout) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -402,12 +393,12 @@ private fun BatteryPill(
     modifier: Modifier = Modifier
 ) {
     val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.25f)
-    val animatedProgress = remember(percent) { Animatable(0f) }
+    val animatedProgress = remember(percent) { Animatable(percent?.div(100f) ?: 0f) }
     LaunchedEffect(percent) {
         if (percent != null) {
             animatedProgress.animateTo(
                 targetValue = percent / 100f,
-                animationSpec = tween(480)
+                animationSpec = tween(380)
             )
         }
     }

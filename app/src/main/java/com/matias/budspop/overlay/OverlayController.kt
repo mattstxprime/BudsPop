@@ -36,6 +36,14 @@ object OverlayController {
     private var currentBatteryState by mutableStateOf<BatteryState?>(null)
     private var lastShowTimeMs: Long = 0L
 
+    fun prewarm(context: Context) {
+        val appContext = context.applicationContext
+        if (windowManager == null) {
+            windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        }
+        GlbAssetCache.prewarm(appContext)
+    }
+
     fun show(
         context: Context,
         batteryState: BatteryState,
@@ -50,13 +58,17 @@ object OverlayController {
 
         mainHandler.post {
             val now = System.currentTimeMillis()
-            // If overlay is already visible, update its battery state smoothly (e.g. Fast Pair L/R/Case arrived)
+            // If overlay is already visible, merge & update battery state reactively without recreating window
             if (overlayView != null) {
-                currentBatteryState = batteryState
+                val prev = currentBatteryState
+                currentBatteryState = if (prev != null && !batteryState.hasDetailedLevels && prev.forceDetailedLayout) {
+                    prev.copy(single = batteryState.single ?: prev.single, timestamp = batteryState.timestamp)
+                } else {
+                    batteryState
+                }
                 return@post
             }
 
-            // Debounce duplicate connection broadcasts within 1.5s unless forced (Preview / Fast Pair)
             if (!force && now - lastShowTimeMs < 1500L) {
                 return@post
             }
@@ -64,8 +76,9 @@ object OverlayController {
             currentBatteryState = batteryState
 
             val config = overrideConfig ?: BudsPrefs(appContext).load()
-            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            windowManager = wm
+            val wm = windowManager ?: (appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
+                windowManager = it
+            }
 
             val owner = OverlayLifecycleOwner().apply { onCreate() }
             lifecycleOwner = owner
@@ -113,9 +126,10 @@ object OverlayController {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                dimAmount = 0f
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val blurPx = (config.blurRadiusDp * appContext.resources.displayMetrics.density).roundToInt()
-                    blurBehindRadius = blurPx.coerceIn(0, 120)
+                    blurBehindRadius = blurPx.coerceIn(0, 150)
                 }
             }
 

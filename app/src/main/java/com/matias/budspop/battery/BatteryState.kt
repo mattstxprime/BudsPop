@@ -2,6 +2,7 @@ package com.matias.budspop.battery
 
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.service.notification.StatusBarNotification
 import java.util.concurrent.ConcurrentHashMap
@@ -12,11 +13,54 @@ data class BatteryState(
     val right: Int? = null,
     val case: Int? = null,
     val single: Int? = null,
+    val forceDetailedLayout: Boolean = false,
     val isFromFastPair: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 ) {
     val hasDetailedLevels: Boolean
         get() = left != null || right != null || case != null
+}
+
+object BluetoothClassFilter {
+    private val ALLOWED_DEVICE_CLASSES = setOf(
+        BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
+        BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+        BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE
+    )
+
+    private val BLOCKED_DEVICE_CLASSES = setOf(
+        BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+        BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
+        BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+        BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
+    )
+
+    fun isHeadphoneOrEarbuds(btClass: BluetoothClass?): Boolean {
+        if (btClass == null) return false
+        if (btClass.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return false
+        val devClass = btClass.deviceClass
+        if (devClass in BLOCKED_DEVICE_CLASSES) return false
+        return devClass in ALLOWED_DEVICE_CLASSES
+    }
+
+    fun isHeadphoneOrEarbudsInt(deviceClassInt: Int): Boolean {
+        if (deviceClassInt in BLOCKED_DEVICE_CLASSES) return false
+        return deviceClassInt in ALLOWED_DEVICE_CLASSES
+    }
+
+    fun describe(btClass: BluetoothClass?): String {
+        if (btClass == null) return "Bluetooth"
+        return when (btClass.deviceClass) {
+            BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
+            BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+            BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE -> "Auriculares"
+            BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+            BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO -> "Altavoz / Parlante"
+            BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> "Audio de Auto"
+            else -> "Otro dispositivo"
+        }
+    }
 }
 
 object BluetoothBatteryCache {
@@ -32,6 +76,10 @@ object BluetoothBatteryCache {
 }
 
 object BluetoothBatteryReader {
+    private const val METADATA_UNTETHERED_LEFT_BATTERY = 10
+    private const val METADATA_UNTETHERED_RIGHT_BATTERY = 11
+    private const val METADATA_UNTETHERED_CASE_BATTERY = 12
+
     @SuppressLint("MissingPermission")
     fun readLevel(device: BluetoothDevice?): Int? {
         if (device == null) return null
@@ -40,6 +88,33 @@ object BluetoothBatteryReader {
             (method.invoke(device) as? Int)?.takeIf { it in 0..100 }
         }.getOrNull()
         return reflected ?: BluetoothBatteryCache.get(device.address)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun readDetailedMetadata(device: BluetoothDevice?, displayName: String): BatteryState? {
+        if (device == null) return null
+        val getMetadataMethod = runCatching {
+            BluetoothDevice::class.java.getMethod("getMetadata", Int::class.javaPrimitiveType)
+        }.getOrNull() ?: return null
+
+        fun readKey(key: Int): Int? = runCatching {
+            val bytes = getMetadataMethod.invoke(device, key) as? ByteArray ?: return@runCatching null
+            String(bytes, Charsets.UTF_8).trim().toIntOrNull()?.takeIf { it in 0..100 }
+        }.getOrNull()
+
+        val left = readKey(METADATA_UNTETHERED_LEFT_BATTERY)
+        val right = readKey(METADATA_UNTETHERED_RIGHT_BATTERY)
+        val caseLevel = readKey(METADATA_UNTETHERED_CASE_BATTERY)
+        if (left == null && right == null && caseLevel == null) return null
+
+        return BatteryState(
+            deviceName = displayName,
+            left = left,
+            right = right,
+            case = caseLevel,
+            forceDetailedLayout = true,
+            isFromFastPair = false
+        )
     }
 }
 
@@ -109,6 +184,7 @@ object FastPairNotificationParser {
             right = right,
             case = caseLevel,
             single = single,
+            forceDetailedLayout = left != null || right != null || caseLevel != null,
             isFromFastPair = true
         )
     }
