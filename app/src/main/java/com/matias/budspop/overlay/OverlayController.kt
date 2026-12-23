@@ -150,7 +150,6 @@ object OverlayController {
             lifecycleOwner?.onDestroy()
             lifecycleOwner = null
             currentBatteryState = null
-            BatteryStateRepository.clearSession()
             Log.d(TAG, "Overlay dismissed")
         }
     }

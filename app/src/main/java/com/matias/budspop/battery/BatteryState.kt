@@ -49,8 +49,24 @@ object BatteryStateRepository {
     private val _batteryFlow = MutableStateFlow<BatteryState?>(null)
     val batteryFlow: StateFlow<BatteryState?> = _batteryFlow.asStateFlow()
 
+    private val _isConnectedFlow = MutableStateFlow(false)
+    val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
+
+    @Synchronized
+    fun setConnected(connected: Boolean) {
+        _isConnectedFlow.value = connected
+        if (!connected) {
+            pollingJob?.cancel()
+            pollingJob = null
+            sessionStartMs = 0L
+            _batteryFlow.value = null
+            Log.d(TAG, "Device disconnected -> cleared battery StateFlow")
+        }
+    }
+
     @Synchronized
     fun startSession(deviceName: String, forceDetailedLayout: Boolean = true, resetIfSame: Boolean = false) {
+        _isConnectedFlow.value = true
         val current = _batteryFlow.value
         val now = System.currentTimeMillis()
         if (!resetIfSame && current != null && current.deviceName.equals(deviceName, ignoreCase = true) && (now - sessionStartMs) < 10_000L) {
@@ -233,14 +249,19 @@ object BluetoothBatteryReader {
         if (device == null) return null
         val getMetadataMethod = runCatching {
             BluetoothDevice::class.java.getMethod("getMetadata", Int::class.javaPrimitiveType)
+        }.onFailure {
+            Log.w("BudsPopBattery", "getMetadata method lookup failed: ${it.message}")
         }.getOrNull() ?: return null
 
         fun readKey(key: Int): Int? = runCatching {
-            val bytes = getMetadataMethod.invoke(device, key) as? ByteArray ?: return@runCatching null
-            val raw = String(bytes, Charsets.UTF_8).trim()
+            val bytes = getMetadataMethod.invoke(device, key) as? ByteArray
+            val raw = bytes?.let { String(it, Charsets.UTF_8).trim() } ?: "<null>"
             val parsed = raw.toIntOrNull()?.takeIf { it in 0..100 }
             Log.d("BudsPopBattery", "getMetadata($key) raw='$raw' parsed=$parsed device=$displayName")
             parsed
+        }.onFailure {
+            val cause = (it as? java.lang.reflect.InvocationTargetException)?.targetException ?: it
+            Log.w("BudsPopBattery", "getMetadata($key) threw ${cause.javaClass.simpleName}: ${cause.message}")
         }.getOrNull()
 
         val left = readKey(METADATA_UNTETHERED_LEFT_BATTERY)
@@ -289,13 +310,16 @@ object FastPairNotificationParser {
             ?.joinToString(" ") { it?.toString().orEmpty() }
             .orEmpty()
 
+        Log.d(
+            "BudsPopBattery",
+            "GMS/BT notif pkg=${sbn.packageName} title='$title' text='$text' bigText='$bigText' subText='$subText' lines='$lines'"
+        )
+
         val combined = listOf(title, text, subText, bigText, lines)
             .filter { it.isNotBlank() }
             .joinToString(" | ")
 
         if (combined.isBlank()) return null
-
-        Log.d("BudsPopBattery", "FastPair notif pkg=${sbn.packageName} title='$title' text='$text' bigText='$bigText' lines='$lines'")
 
         val matchesTarget = targetDeviceName.isNotBlank() &&
             combined.contains(targetDeviceName, ignoreCase = true)

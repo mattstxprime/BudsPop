@@ -93,6 +93,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         if (action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
             if (prefs.isDeviceAllowed(device.address, deviceName, btClass)) {
+                BatteryStateRepository.setConnected(false)
                 OverlayController.dismiss()
             }
             return

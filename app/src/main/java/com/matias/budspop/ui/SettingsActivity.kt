@@ -3,7 +3,9 @@ package com.matias.budspop.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -63,6 +65,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
@@ -173,8 +177,11 @@ private fun SettingsScreen(
         hasOverlayPerm = Settings.canDrawOverlays(context)
         hasBtPerm = checkBtPermission(context)
         hasNotifPerm = isNotificationListenerEnabled(context)
+        syncRealConnectionState(context)
     }
 
+    val liveBattery by BatteryStateRepository.batteryFlow.collectAsState()
+    val isConnected by BatteryStateRepository.isConnectedFlow.collectAsState()
     val pairedDevices = remember(hasBtPerm) { loadPairedDevices(context) }
 
     // Live clock for mini preview card
@@ -210,34 +217,17 @@ private fun SettingsScreen(
                 )
             }
 
-            // Live Mini Preview Card
+            // Live Connection Status Card (no duplicate preview button)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(132.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .cinematicCardMesh(
                         style = config.glowStyle,
                         isDark = isDark,
                         timeProvider = { previewTime }
                     )
-                    .clickable {
-                        if (Settings.canDrawOverlays(context)) {
-                            OverlayController.show(
-                                context = context,
-                                batteryState = BatteryState(
-                                    deviceName = config.targetDeviceName,
-                                    left = 96,
-                                    right = 94,
-                                    case = 82,
-                                    forceDetailedLayout = true,
-                                    isFromFastPair = true
-                                ),
-                                force = true,
-                                overrideConfig = config
-                            )
-                        }
-                    }
             ) {
                 Box(
                     modifier = Modifier
@@ -245,7 +235,7 @@ private fun SettingsScreen(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                1.0f to if (isDark) Color(0xBA0B0D12) else Color(0xBAF4F6FA)
+                                1.0f to if (isDark) Color(0xC80B0D12) else Color(0xCCF4F6FA)
                             )
                         )
                 )
@@ -255,51 +245,48 @@ private fun SettingsScreen(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = config.targetDeviceName,
-                                color = if (isDark) Color.White else Color(0xFF0F172A),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Vista previa • ${config.glowStyle.label}",
-                                color = if (isDark) Color(0xFFD4D4D8) else Color(0xFF475569),
-                                fontSize = 12.sp
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Probar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
+                    Column {
+                        Text(
+                            text = if (isConnected) (liveBattery?.deviceName ?: config.targetDeviceName) else "Desconectado",
+                            color = if (isDark) Color.White else Color(0xFF0F172A),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isConnected) {
+                                "Auriculares conectados • ${config.glowStyle.label}"
+                            } else {
+                                "Último dispositivo conectado: ${config.targetDeviceName}"
+                            },
+                            color = if (isDark) Color(0xFFD4D4D8) else Color(0xFF475569),
+                            fontSize = 12.sp
+                        )
                     }
-                    Text(
-                        text = "Izq. 96%  •  Der. 94%  •  Estuche 82%",
-                        color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+
+                    if (isConnected) {
+                        val b = liveBattery
+                        val statusLine = when {
+                            b != null && b.hasDetailedLevels -> {
+                                val l = b.left?.let { "$it%" } ?: "--"
+                                val r = b.right?.let { "$it%" } ?: "--"
+                                val c = b.case?.let { "$it%" } ?: "--"
+                                "Izq. $l  •  Der. $r  •  Estuche $c"
+                            }
+                            b?.single != null -> "Batería: ${b.single}%"
+                            else -> "Leyendo batería real..."
+                        }
+                        Text(
+                            text = statusLine,
+                            color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
 
+            // Single Preview Button
             Button(
                 onClick = {
                     if (!Settings.canDrawOverlays(context)) {
@@ -310,16 +297,16 @@ private fun SettingsScreen(
                             )
                         )
                     } else {
+                        val previewState = liveBattery ?: BatteryState(
+                            deviceName = config.targetDeviceName,
+                            left = null,
+                            right = null,
+                            case = null,
+                            forceDetailedLayout = true
+                        )
                         OverlayController.show(
                             context = context,
-                            batteryState = BatteryState(
-                                deviceName = config.targetDeviceName,
-                                left = 96,
-                                right = 94,
-                                case = 82,
-                                forceDetailedLayout = true,
-                                isFromFastPair = true
-                            ),
+                            batteryState = previewState,
                             force = true,
                             overrideConfig = config
                         )
@@ -702,6 +689,38 @@ private fun isNotificationListenerEnabled(context: android.content.Context): Boo
     val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
     val cn = ComponentName(context, BudsNotificationListenerService::class.java).flattenToString()
     return flat.split(':').any { it.equals(cn, ignoreCase = true) }
+}
+
+@SuppressLint("MissingPermission")
+private fun syncRealConnectionState(context: android.content.Context) {
+    if (!checkBtPermission(context)) {
+        BatteryStateRepository.setConnected(false)
+        return
+    }
+    val bm = context.getSystemService(BluetoothManager::class.java) ?: run {
+        BatteryStateRepository.setConnected(false)
+        return
+    }
+    val adapter = bm.adapter ?: run {
+        BatteryStateRepository.setConnected(false)
+        return
+    }
+    val a2dpConnected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
+    val hfpConnected = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+
+    val isConnectedMethod = runCatching { BluetoothDevice::class.java.getMethod("isConnected") }.getOrNull()
+    val connectedHeadphone = adapter.bondedDevices?.firstOrNull { dev ->
+        val isDevConnected = runCatching { isConnectedMethod?.invoke(dev) as? Boolean == true }.getOrDefault(false)
+        isDevConnected && BluetoothClassFilter.isHeadphoneOrEarbuds(dev.bluetoothClass)
+    }
+
+    if ((a2dpConnected || hfpConnected) && connectedHeadphone != null) {
+        val name = connectedHeadphone.name?.takeIf { it.isNotBlank() } ?: BudsConfig.DEFAULT_DEVICE_NAME
+        BatteryStateRepository.startSession(name, forceDetailedLayout = true)
+        BatteryStateRepository.startMetadataPolling(connectedHeadphone, name)
+    } else {
+        BatteryStateRepository.setConnected(false)
+    }
 }
 
 @SuppressLint("MissingPermission")
