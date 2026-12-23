@@ -15,7 +15,7 @@ import com.matias.budspop.data.GlowStyle
 private const val ORGANIC_EDGE_GLOW_AGSL = """
 uniform float2 iResolution;
 uniform float iTime;
-uniform float iProgress;
+uniform float uProgress;
 uniform float iIsDark;
 uniform float3 iCol1;
 uniform float3 iCol2;
@@ -29,29 +29,50 @@ float sdRoundedBox(float2 p, float2 b, float r) {
 
 float2 orbitPoint(float angle, float2 halfSize) {
     float2 dir = float2(cos(angle), sin(angle));
-    // Project onto rounded perimeter
     float scale = 1.0 / max(abs(dir.x) / max(halfSize.x, 1.0), abs(dir.y) / max(halfSize.y, 1.0));
     return dir * scale;
 }
 
 half4 main(float2 fragCoord) {
-    if (iProgress <= 0.001) return half4(0.0);
+    if (uProgress <= 0.001) return half4(0.0);
 
-    float2 halfRes = iResolution * 0.5;
-    float2 p = fragCoord - halfRes;
-    float minDim = min(iResolution.x, iResolution.y);
+    float2 res = max(iResolution, float2(1.0));
+    float2 uv = fragCoord / res;
+    float2 halfRes = res * 0.5;
+    float minDim = min(res.x, res.y);
+    float aspect = res.x / res.y;
+
+    // 1. Water-drop Screen Ripple originating at bottom-center (0.5, 0.96)
+    float2 rippleOrigin = float2(0.5, 0.96);
+    float2 rDelta = uv - rippleOrigin;
+    rDelta.x *= aspect;
+    float rippleDist = length(rDelta);
+    float rippleRadius = uProgress * 1.48;
+    float bandDelta = rippleDist - rippleRadius;
+
+    float waveEnv = exp(-abs(bandDelta) * 14.0) * smoothstep(0.0, 0.12, uProgress) * (1.0 - smoothstep(0.75, 1.0, uProgress) * 0.65);
+    float rippleWave = sin(bandDelta * 36.0) * waveEnv;
+    float2 rippleDir = normalize(rDelta + float2(0.0001));
+    float2 warpedCoord = fragCoord + rippleDir * (rippleWave * minDim * 0.028);
+
+    // 2. Progressive directional reveal from bottom-center (0.5, 1.0) upward to top edge
+    float2 revealDelta = uv - float2(0.5, 1.0);
+    revealDelta.x *= aspect * 0.65;
+    float normDist = length(revealDelta) / 1.18;
+    float revealFront = uProgress * 1.32;
+    float revealMask = 1.0 - smoothstep(revealFront - 0.28, revealFront, normDist);
+
+    // 3. Perimeter distance & exponential falloff using warped coordinates
+    float2 p = warpedCoord - halfRes;
     float cornerR = minDim * 0.095;
-
-    // Distance inward from physical screen edge
     float edgeDist = max(-sdRoundedBox(p, halfRes, cornerR), 0.0);
 
-    // Natural exponential + smoothstep edge falloff (vivid at glass edge, invisible toward center)
     float tightRim = exp(-edgeDist / (minDim * 0.018));
-    float softBloom = exp(-edgeDist / (minDim * 0.068)) * 0.55;
-    float outerFade = 1.0 - smoothstep(0.0, minDim * 0.24, edgeDist);
+    float softBloom = exp(-edgeDist / (minDim * 0.070)) * 0.56;
+    float outerFade = 1.0 - smoothstep(0.0, minDim * 0.25, edgeDist);
     float edgeMask = (tightRim + softBloom) * outerFade;
 
-    // 4 orbiting light foci along the physical perimeter
+    // 4. 4 orbiting iridescent light foci
     float2 l1 = orbitPoint(iTime * 0.85, halfRes);
     float2 l2 = orbitPoint(-iTime * 0.65 + 1.57, halfRes);
     float2 l3 = orbitPoint(iTime * 0.52 + 3.14, halfRes);
@@ -68,13 +89,15 @@ half4 main(float2 fragCoord) {
         (iCol1 * w1 + iCol2 * w2 + iCol3 * w3 + iCol4 * w4) / wSum
     );
 
-    // Specular white highlight right at the physical glass rim
-    float spec = pow(tightRim, 2.2) * (0.38 + 0.22 * sin(iTime * 2.4 + atan(p.y, p.x) * 2.0));
-    lightCol = mix(lightCol, half3(1.0, 1.0, 1.0), half(clamp(spec, 0.0, 0.65)));
+    // Specular rim + crest shimmer along the water ripple wave
+    float rimSpec = pow(tightRim, 2.2) * (0.38 + 0.22 * sin(iTime * 2.4 + atan(p.y, p.x) * 2.0));
+    float crestSpec = max(rippleWave, 0.0) * 0.26;
+    lightCol = mix(lightCol, half3(1.0, 1.0, 1.0), half(clamp(rimSpec + crestSpec, 0.0, 0.7)));
 
-    // Light mode uses luminous pastel boost; dark mode uses rich HDR-like glow
-    float modeGain = mix(0.72, 0.92, iIsDark);
-    float alpha = clamp(edgeMask * iProgress * modeGain, 0.0, 1.0);
+    float modeGain = mix(0.74, 0.94, iIsDark);
+    float edgeAlpha = edgeMask * revealMask * modeGain;
+    float rippleAlpha = max(rippleWave, 0.0) * 0.14 * revealMask;
+    float alpha = clamp((edgeAlpha + rippleAlpha) * smoothstep(0.0, 0.08, uProgress), 0.0, 1.0);
 
     return half4(lightCol * alpha, alpha);
 }
@@ -118,10 +141,10 @@ half4 main(float2 fragCoord) {
 
 fun glowPalette(style: GlowStyle, isDark: Boolean): Array<FloatArray> = when (style) {
     GlowStyle.IRIDESCENT -> if (isDark) arrayOf(
-        floatArrayOf(0.16f, 0.85f, 0.96f), // Cyan
-        floatArrayOf(0.58f, 0.32f, 0.98f), // Violet
-        floatArrayOf(0.22f, 0.52f, 1.00f), // Electric Blue
-        floatArrayOf(0.96f, 0.38f, 0.74f)  // Soft Magenta
+        floatArrayOf(0.16f, 0.85f, 0.96f),
+        floatArrayOf(0.58f, 0.32f, 0.98f),
+        floatArrayOf(0.22f, 0.52f, 1.00f),
+        floatArrayOf(0.96f, 0.38f, 0.74f)
     ) else arrayOf(
         floatArrayOf(0.45f, 0.92f, 0.98f),
         floatArrayOf(0.74f, 0.58f, 1.00f),
@@ -178,7 +201,7 @@ fun Modifier.organicEdgeGlow(
             if (p > 0.001f) {
                 shader.setFloatUniform("iResolution", size.width, size.height)
                 shader.setFloatUniform("iTime", timeProvider())
-                shader.setFloatUniform("iProgress", p)
+                shader.setFloatUniform("uProgress", p)
                 shader.setFloatUniform("iIsDark", if (isDark) 1f else 0f)
                 shader.setFloatUniform("iCol1", palette[0][0], palette[0][1], palette[0][2])
                 shader.setFloatUniform("iCol2", palette[1][0], palette[1][1], palette[1][2])

@@ -451,39 +451,37 @@ private fun BatteryRowSection(
     primaryText: Color,
     secondaryText: Color
 ) {
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
-
     if (batteryState.hasDetailedLevels || batteryState.forceDetailedLayout) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BatteryPill(
+            BatteryItem(
                 label = "Izq. (L)",
                 icon = Icons.Rounded.Headphones,
                 percent = batteryState.left,
                 accent = accent,
-                pillBg = pillBg,
                 primaryText = primaryText,
                 secondaryText = secondaryText,
                 modifier = Modifier.weight(1f)
             )
-            BatteryPill(
+            BatteryItem(
                 label = "Der. (R)",
                 icon = Icons.Rounded.Headphones,
                 percent = batteryState.right,
                 accent = accent,
-                pillBg = pillBg,
                 primaryText = primaryText,
                 secondaryText = secondaryText,
                 modifier = Modifier.weight(1f)
             )
-            BatteryPill(
+            BatteryItem(
                 label = "Estuche",
                 icon = Icons.Rounded.Inventory2,
                 percent = batteryState.case,
                 accent = accent,
-                pillBg = pillBg,
                 primaryText = primaryText,
                 secondaryText = secondaryText,
                 modifier = Modifier.weight(1f)
@@ -491,123 +489,110 @@ private fun BatteryRowSection(
         }
     } else {
         val level = batteryState.single
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = pillBg
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (level != null) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Batería",
-                        color = secondaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (level != null) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Headphones,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Batería",
+                    color = secondaryText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
-                if (level != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LinearProgressIndicator(
-                            progress = { level / 100f },
-                            modifier = Modifier
-                                .width(92.dp)
-                                .height(4.dp)
-                                .clip(CircleShape),
-                            color = batteryColor(level, accent),
-                            trackColor = secondaryText.copy(alpha = 0.22f),
-                            strokeCap = StrokeCap.Round
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "$level%",
-                            color = primaryText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                } else {
+            if (level != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(
+                        progress = { level / 100f },
+                        modifier = Modifier
+                            .width(104.dp)
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = batteryColor(level, accent),
+                        trackColor = secondaryText.copy(alpha = 0.24f),
+                        strokeCap = StrokeCap.Round
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Conectado",
+                        text = "$level%",
                         color = primaryText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+            } else {
+                Text(
+                    text = "Conectado",
+                    color = primaryText,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BatteryPill(
+private fun BatteryItem(
     label: String,
     icon: ImageVector,
     percent: Int?,
     accent: Color,
-    pillBg: Color,
     primaryText: Color,
     secondaryText: Color,
     modifier: Modifier = Modifier
 ) {
-    val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.25f)
+    val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.28f)
 
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = pillBg
+    Column(
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = secondaryText,
-                    modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = label,
-                    color = secondaryText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (percent != null) "$percent%" else "--",
-                color = primaryText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = secondaryText,
+                modifier = Modifier.size(13.dp)
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { if (percent != null) percent / 100f else 0f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape),
-                color = barColor,
-                trackColor = secondaryText.copy(alpha = 0.18f),
-                strokeCap = StrokeCap.Round
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                color = secondaryText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
             )
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (percent != null) "$percent%" else "--",
+            color = primaryText,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { if (percent != null) percent / 100f else 0f },
+            modifier = Modifier
+                .width(64.dp)
+                .height(3.5.dp)
+                .clip(CircleShape),
+            color = barColor,
+            trackColor = secondaryText.copy(alpha = 0.22f),
+            strokeCap = StrokeCap.Round
+        )
     }
 }
 
