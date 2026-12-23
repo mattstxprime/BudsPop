@@ -6,15 +6,22 @@ import android.provider.OpenableColumns
 import java.io.File
 
 enum class VisualMode(val label: String) {
-    MODEL_3D("3D Model (.glb)"),
+    IMAGE("Imagen (.png / .webp / .gif)"),
     VIDEO("Video Loop (.mp4 / .webm)"),
-    IMAGE("Image (.png / .webp / .gif)")
+    MODEL_3D("Modelo 3D (.glb)")
+}
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("Sistema"),
+    LIGHT("Claro"),
+    DARK("Oscuro")
 }
 
 data class BudsConfig(
     val targetDeviceName: String = DEFAULT_DEVICE_NAME,
     val matchAnyAudioDevice: Boolean = false,
-    val visualMode: VisualMode = VisualMode.MODEL_3D,
+    val visualMode: VisualMode = VisualMode.IMAGE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val customModelPath: String? = null,
     val customVideoPath: String? = null,
     val customImagePath: String? = null,
@@ -33,13 +40,17 @@ class BudsPrefs(context: Context) {
     private val prefs = appContext.getSharedPreferences("budspop_prefs", Context.MODE_PRIVATE)
 
     fun load(): BudsConfig {
-        val modeName = prefs.getString(KEY_VISUAL_MODE, VisualMode.MODEL_3D.name)
-        val mode = runCatching { VisualMode.valueOf(modeName ?: "") }.getOrDefault(VisualMode.MODEL_3D)
+        val modeName = prefs.getString(KEY_VISUAL_MODE, VisualMode.IMAGE.name)
+        val mode = runCatching { VisualMode.valueOf(modeName ?: "") }.getOrDefault(VisualMode.IMAGE)
+        val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+        val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }.getOrDefault(ThemeMode.SYSTEM)
+
         return BudsConfig(
             targetDeviceName = prefs.getString(KEY_TARGET_DEVICE, BudsConfig.DEFAULT_DEVICE_NAME)
                 ?: BudsConfig.DEFAULT_DEVICE_NAME,
             matchAnyAudioDevice = prefs.getBoolean(KEY_MATCH_ANY, false),
             visualMode = mode,
+            themeMode = theme,
             customModelPath = prefs.getString(KEY_CUSTOM_MODEL, null)?.takeIf { File(it).exists() },
             customVideoPath = prefs.getString(KEY_CUSTOM_VIDEO, null)?.takeIf { File(it).exists() },
             customImagePath = prefs.getString(KEY_CUSTOM_IMAGE, null)?.takeIf { File(it).exists() },
@@ -55,6 +66,7 @@ class BudsPrefs(context: Context) {
             .putString(KEY_TARGET_DEVICE, config.targetDeviceName.trim().ifEmpty { BudsConfig.DEFAULT_DEVICE_NAME })
             .putBoolean(KEY_MATCH_ANY, config.matchAnyAudioDevice)
             .putString(KEY_VISUAL_MODE, config.visualMode.name)
+            .putString(KEY_THEME_MODE, config.themeMode.name)
             .putString(KEY_CUSTOM_MODEL, config.customModelPath)
             .putString(KEY_CUSTOM_VIDEO, config.customVideoPath)
             .putString(KEY_CUSTOM_IMAGE, config.customImagePath)
@@ -65,9 +77,20 @@ class BudsPrefs(context: Context) {
             .apply()
     }
 
-    fun importCustomAsset(uri: Uri, mode: VisualMode): String? {
+    fun importAnyAsset(uri: Uri): Pair<VisualMode, String>? {
+        val ext = queryExtension(uri) ?: return null
+        val mode = when (ext) {
+            "glb", "gltf" -> VisualMode.MODEL_3D
+            "mp4", "webm", "mkv", "mov" -> VisualMode.VIDEO
+            else -> VisualMode.IMAGE
+        }
+        val path = importCustomAsset(uri, mode, ext) ?: return null
+        return mode to path
+    }
+
+    fun importCustomAsset(uri: Uri, mode: VisualMode, forcedExt: String? = null): String? {
         val dir = File(appContext.filesDir, "custom_assets").apply { mkdirs() }
-        val ext = queryExtension(uri) ?: when (mode) {
+        val ext = forcedExt ?: queryExtension(uri) ?: when (mode) {
             VisualMode.MODEL_3D -> "glb"
             VisualMode.VIDEO -> "mp4"
             VisualMode.IMAGE -> "png"
@@ -93,6 +116,7 @@ class BudsPrefs(context: Context) {
         private const val KEY_TARGET_DEVICE = "target_device_name"
         private const val KEY_MATCH_ANY = "match_any_audio_device"
         private const val KEY_VISUAL_MODE = "visual_mode"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_CUSTOM_MODEL = "custom_model_path"
         private const val KEY_CUSTOM_VIDEO = "custom_video_path"
         private const val KEY_CUSTOM_IMAGE = "custom_image_path"

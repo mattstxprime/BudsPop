@@ -21,6 +21,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
 import kotlin.math.roundToInt
 
@@ -35,7 +36,12 @@ object OverlayController {
     private var currentBatteryState by mutableStateOf<BatteryState?>(null)
     private var lastShowTimeMs: Long = 0L
 
-    fun show(context: Context, batteryState: BatteryState, force: Boolean = false) {
+    fun show(
+        context: Context,
+        batteryState: BatteryState,
+        force: Boolean = false,
+        overrideConfig: BudsConfig? = null
+    ) {
         val appContext = context.applicationContext
         if (!Settings.canDrawOverlays(appContext)) {
             Log.w(TAG, "Cannot draw overlays: SYSTEM_ALERT_WINDOW not granted")
@@ -57,8 +63,7 @@ object OverlayController {
             lastShowTimeMs = now
             currentBatteryState = batteryState
 
-            val prefs = BudsPrefs(appContext)
-            val config = prefs.load()
+            val config = overrideConfig ?: BudsPrefs(appContext).load()
             val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             windowManager = wm
 

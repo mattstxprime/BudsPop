@@ -14,6 +14,7 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BluetoothBatteryCache
 import com.matias.budspop.battery.BluetoothBatteryReader
 import com.matias.budspop.data.BudsPrefs
+import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
 
 class BluetoothConnectionReceiver : BroadcastReceiver() {
@@ -24,7 +25,13 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         Log.d(TAG, "Received action=$action")
 
         if (action == ACTION_TEST_POPUP) {
-            val deviceName = intent.getStringExtra("device_name") ?: BudsPrefs(context).load().targetDeviceName
+            val baseConfig = BudsPrefs(context).load()
+            val themeArg = intent.getStringExtra("theme_mode")
+            val overrideConfig = if (themeArg != null) {
+                val parsedTheme = runCatching { ThemeMode.valueOf(themeArg.uppercase()) }.getOrNull()
+                if (parsedTheme != null) baseConfig.copy(themeMode = parsedTheme) else baseConfig
+            } else baseConfig
+            val deviceName = intent.getStringExtra("device_name") ?: baseConfig.targetDeviceName
             val left = intent.getIntExtra("left", 92).takeIf { it in 0..100 }
             val right = intent.getIntExtra("right", 88).takeIf { it in 0..100 }
             val caseLevel = intent.getIntExtra("case", 74).takeIf { it in 0..100 }
@@ -39,7 +46,8 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                     single = single,
                     isFromFastPair = true
                 ),
-                force = true
+                force = true,
+                overrideConfig = overrideConfig
             )
             return
         }

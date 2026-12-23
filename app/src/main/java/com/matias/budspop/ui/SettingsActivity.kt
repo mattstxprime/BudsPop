@@ -16,7 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -39,21 +38,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -75,6 +78,7 @@ import androidx.core.content.ContextCompat
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
+import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.data.VisualMode
 import com.matias.budspop.overlay.OverlayController
 import com.matias.budspop.service.BudsNotificationListenerService
@@ -86,26 +90,38 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val dark = isSystemInDarkTheme()
-            val scheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+            val prefs = remember { BudsPrefs(this) }
+            var config by remember { mutableStateOf(prefs.load()) }
+
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (config.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            val scheme = if (isDark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+
             MaterialTheme(colorScheme = scheme) {
-                SettingsScreen()
+                SettingsScreen(
+                    config = config,
+                    onConfigChange = { updated ->
+                        config = updated
+                        prefs.save(updated)
+                    }
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen() {
+private fun SettingsScreen(
+    config: BudsConfig,
+    onConfigChange: (BudsConfig) -> Unit
+) {
     val context = LocalContext.current
     val prefs = remember { BudsPrefs(context) }
-    var config by remember { mutableStateOf(prefs.load()) }
-
-    fun updateConfig(newConfig: BudsConfig) {
-        config = newConfig
-        prefs.save(newConfig)
-    }
 
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var hasBtPerm by remember { mutableStateOf(checkBtPermission(context)) }
@@ -117,18 +133,19 @@ private fun SettingsScreen() {
         hasBtPerm = checkBtPermission(context)
     }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
+    val anyFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val imported = prefs.importCustomAsset(uri, config.visualMode)
+            val imported = prefs.importAnyAsset(uri)
             if (imported != null) {
-                val updated = when (config.visualMode) {
-                    VisualMode.MODEL_3D -> config.copy(customModelPath = imported)
-                    VisualMode.VIDEO -> config.copy(customVideoPath = imported)
-                    VisualMode.IMAGE -> config.copy(customImagePath = imported)
+                val (mode, path) = imported
+                val updated = when (mode) {
+                    VisualMode.MODEL_3D -> config.copy(visualMode = mode, customModelPath = path)
+                    VisualMode.VIDEO -> config.copy(visualMode = mode, customVideoPath = path)
+                    VisualMode.IMAGE -> config.copy(visualMode = mode, customImagePath = path)
                 }
-                updateConfig(updated)
+                onConfigChange(updated)
             }
         }
     }
@@ -141,27 +158,32 @@ private fun SettingsScreen() {
 
     val pairedNames = remember(hasBtPerm) { loadPairedDeviceNames(context) }
 
-    Scaffold { innerPadding ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Text(
-                text = "BudsPop",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Invisible ColorOS / Fast Pair popup for your earbuds",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Header
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "BudsPop",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Pop-up nativo para tus auriculares Bluetooth",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            // Preview Button
+            // Primary Preview CTA
             Button(
                 onClick = {
                     if (!Settings.canDrawOverlays(context)) {
@@ -181,68 +203,185 @@ private fun SettingsScreen() {
                                 case = 78,
                                 isFromFastPair = true
                             ),
-                            force = true
+                            force = true,
+                            overrideConfig = config
                         )
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(18.dp)
+                    .height(54.dp),
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Preview Popup", fontWeight = FontWeight.SemiBold)
+                Text("Probar Tarjeta (Preview)", fontWeight = FontWeight.SemiBold)
             }
 
-            // Permissions Card
-            SectionCard(title = "System Integration") {
-                PermissionRow(
-                    label = "Overlay Window",
-                    granted = hasOverlayPerm,
-                    onClick = {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                        )
-                    }
+            // Theme Mode Selector (Sistema / Claro / Oscuro)
+            CleanSection(title = "Apariencia") {
+                Text(
+                    text = "Tema",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                PermissionRow(
-                    label = "Bluetooth Connect",
-                    granted = hasBtPerm,
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            btPermLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.BLUETOOTH_CONNECT,
-                                    Manifest.permission.BLUETOOTH_SCAN
-                                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ThemeMode.entries.size
+                            ),
+                            onClick = { onConfigChange(config.copy(themeMode = mode)) },
+                            selected = config.themeMode == mode
+                        ) {
+                            Text(mode.label)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Difuminado (Blur)", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${config.blurRadiusDp.roundToInt()} dp",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = config.blurRadiusDp,
+                    onValueChange = { onConfigChange(config.copy(blurRadiusDp = it)) },
+                    valueRange = 0f..50f
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Duración del pop-up", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        String.format("%.1fs", config.displayDurationMs / 1000f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = config.displayDurationMs.toFloat(),
+                    onValueChange = { onConfigChange(config.copy(displayDurationMs = it.toLong())) },
+                    valueRange = 2000f..10000f
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Colores dinámicos (Material You)", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = config.useDynamicColor,
+                        onCheckedChange = { onConfigChange(config.copy(useDynamicColor = it)) }
+                    )
+                }
+
+                if (!config.useDynamicColor) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val swatches = listOf(0xFF5EEAD4L, 0xFF60A5FAL, 0xFFA78BFAL, 0xFFF472B6L, 0xFFFBBF24L)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        swatches.forEach { argb ->
+                            val selected = config.accentColorArgb == argb
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 36.dp else 32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .clickable { onConfigChange(config.copy(accentColorArgb = argb)) }
                             )
                         }
                     }
-                )
-                PermissionRow(
-                    label = "Fast Pair Listener (L/R/Case)",
-                    granted = hasNotifPerm,
-                    onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+            }
+
+            // Visual Asset Importer
+            CleanSection(title = "Contenido Visual") {
+                val activePath = when (config.visualMode) {
+                    VisualMode.MODEL_3D -> config.customModelPath
+                    VisualMode.VIDEO -> config.customVideoPath
+                    VisualMode.IMAGE -> config.customImagePath
+                }
+
+                FilledTonalButton(
+                    onClick = { anyFilePicker.launch(arrayOf("*/*")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Importar Imagen / Video / Modelo 3D (.glb)")
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (activePath != null) File(activePath).name else "Redmi Buds 6 Play (Oficial)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = config.visualMode.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                )
+                    if (activePath != null) {
+                        IconButton(onClick = {
+                            onConfigChange(
+                                config.copy(
+                                    visualMode = VisualMode.IMAGE,
+                                    customImagePath = null,
+                                    customVideoPath = null,
+                                    customModelPath = null
+                                )
+                            )
+                        }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Restablecer")
+                        }
+                    }
+                }
             }
 
             // Target Bluetooth Device
-            SectionCard(title = "Target Bluetooth Device") {
+            CleanSection(title = "Dispositivo Bluetooth") {
                 OutlinedTextField(
                     value = config.targetDeviceName,
-                    onValueChange = { updateConfig(config.copy(targetDeviceName = it)) },
-                    label = { Text("Device name filter") },
+                    onValueChange = { onConfigChange(config.copy(targetDeviceName = it)) },
+                    label = { Text("Nombre del dispositivo") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (pairedNames.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -250,7 +389,7 @@ private fun SettingsScreen() {
                         pairedNames.forEach { name ->
                             FilterChip(
                                 selected = config.targetDeviceName.equals(name, ignoreCase = true),
-                                onClick = { updateConfig(config.copy(targetDeviceName = name)) },
+                                onClick = { onConfigChange(config.copy(targetDeviceName = name)) },
                                 label = { Text(name) },
                                 leadingIcon = {
                                     Icon(
@@ -269,163 +408,74 @@ private fun SettingsScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Match any audio earbuds", style = MaterialTheme.typography.bodyMedium)
+                    Text("Mostrar para cualquier auricular", style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = config.matchAnyAudioDevice,
-                        onCheckedChange = { updateConfig(config.copy(matchAnyAudioDevice = it)) }
+                        onCheckedChange = { onConfigChange(config.copy(matchAnyAudioDevice = it)) }
                     )
                 }
             }
 
-            // Visual Source
-            SectionCard(title = "Visual Content") {
-                VisualMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { updateConfig(config.copy(visualMode = mode)) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = mode.label,
-                            fontWeight = if (config.visualMode == mode) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (config.visualMode == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            // Permissions
+            CleanSection(title = "Permisos del Sistema") {
+                PermissionRow(
+                    label = "Ventana flotante (Overlay)",
+                    granted = hasOverlayPerm,
+                    onClick = {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
                         )
-                        if (config.visualMode == mode) {
-                            Icon(
-                                Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                    }
+                )
+                PermissionRow(
+                    label = "Conexión Bluetooth",
+                    granted = hasBtPerm,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            btPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.BLUETOOTH_CONNECT,
+                                    Manifest.permission.BLUETOOTH_SCAN
+                                )
                             )
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                val activeCustom = when (config.visualMode) {
-                    VisualMode.MODEL_3D -> config.customModelPath
-                    VisualMode.VIDEO -> config.customVideoPath
-                    VisualMode.IMAGE -> config.customImagePath
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val mimeTypes = when (config.visualMode) {
-                                VisualMode.MODEL_3D -> arrayOf("*/*")
-                                VisualMode.VIDEO -> arrayOf("video/*")
-                                VisualMode.IMAGE -> arrayOf("image/*")
-                            }
-                            filePickerLauncher.launch(mimeTypes)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = activeCustom?.let { File(it).name } ?: "Import Custom File",
-                            maxLines = 1
-                        )
+                )
+                PermissionRow(
+                    label = "Lector Fast Pair (L / R / Estuche)",
+                    granted = hasNotifPerm,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
-
-                    if (activeCustom != null) {
-                        IconButton(onClick = {
-                            val reset = when (config.visualMode) {
-                                VisualMode.MODEL_3D -> config.copy(customModelPath = null)
-                                VisualMode.VIDEO -> config.copy(customVideoPath = null)
-                                VisualMode.IMAGE -> config.copy(customImagePath = null)
-                            }
-                            updateConfig(reset)
-                        }) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset to default")
-                        }
-                    }
-                }
+                )
             }
 
-            // Liquid Glass Appearance
-            SectionCard(title = "Liquid Glass & Timing") {
-                Text("Blur Radius: ${config.blurRadiusDp.roundToInt()} dp")
-                Slider(
-                    value = config.blurRadiusDp,
-                    onValueChange = { updateConfig(config.copy(blurRadiusDp = it)) },
-                    valueRange = 0f..50f
-                )
-
-                Text("Display Duration: ${(config.displayDurationMs / 1000f).let { String.format("%.1fs", it) }}")
-                Slider(
-                    value = config.displayDurationMs.toFloat(),
-                    onValueChange = { updateConfig(config.copy(displayDurationMs = it.toLong())) },
-                    valueRange = 2000f..10000f
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Material You Dynamic Color")
-                    Switch(
-                        checked = config.useDynamicColor,
-                        onCheckedChange = { updateConfig(config.copy(useDynamicColor = it)) }
-                    )
-                }
-
-                if (!config.useDynamicColor) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val swatches = listOf(0xFF5EEAD4L, 0xFF60A5FAL, 0xFFA78BFAL, 0xFFF472B6L, 0xFFFBBF24L)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        swatches.forEach { argb ->
-                            val selected = config.accentColorArgb == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .then(
-                                        if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        else Modifier
-                                    )
-                                    .clickable { updateConfig(config.copy(accentColorArgb = argb)) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun SectionCard(
+private fun CleanSection(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             content()
         }
     }
@@ -440,7 +490,7 @@ private fun PermissionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -456,7 +506,7 @@ private fun PermissionRow(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = if (granted) "Active" else "Grant",
+                text = if (granted) "Activo" else "Conceder",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (granted) Color(0xFF10B981) else MaterialTheme.colorScheme.primary
             )

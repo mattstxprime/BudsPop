@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -49,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
+import com.matias.budspop.data.ThemeMode
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -72,7 +73,13 @@ fun BudsPopupOverlay(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val isDark = isSystemInDarkTheme()
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (config.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
     val colorScheme = if (config.useDynamicColor) {
         if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
@@ -92,7 +99,6 @@ fun BudsPopupOverlay(
         visible = true
     }
 
-    // Auto-dismiss timer
     LaunchedEffect(batteryState.timestamp, config.displayDurationMs) {
         delay(config.displayDurationMs)
         visible = false
@@ -105,63 +111,59 @@ fun BudsPopupOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             AnimatedVisibility(
                 visible = visible,
                 enter = slideInVertically(
-                    initialOffsetY = { it },
-                    animationSpec = spring(
-                        dampingRatio = 0.74f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(tween(220)) + scaleIn(
-                    initialScale = 0.94f,
+                    initialOffsetY = { it / 2 },
                     animationSpec = spring(
                         dampingRatio = 0.78f,
                         stiffness = Spring.StiffnessMediumLow
                     )
+                ) + fadeIn(tween(220)) + scaleIn(
+                    initialScale = 0.95f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 ),
                 exit = slideOutVertically(
-                    targetOffsetY = { it },
-                    animationSpec = tween(240)
-                ) + fadeOut(tween(200))
+                    targetOffsetY = { it / 2 },
+                    animationSpec = tween(220)
+                ) + fadeOut(tween(180))
             ) {
                 val cardBgBrush = if (isDark) {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xE6181C24),
-                            Color(0xF010131A)
+                            Color(0xDC18181C),
+                            Color(0xEC121216)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xEBFFFFFF),
-                            Color(0xF2F1F5F9)
+                            Color(0xE2FFFFFF),
+                            Color(0xEEF4F4F8)
                         )
                     )
                 }
 
-                val borderBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.45f),
-                        if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-                    )
-                )
+                val primaryText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111318)
+                val secondaryText = if (isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
+                val cardShape = RoundedCornerShape(30.dp)
 
-                val primaryText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
-                val secondaryText = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569)
-
-                Surface(
+                // Borderless translucent glass card
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
+                        .clip(cardShape)
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (dragOffsetY > 90f) {
+                                    if (dragOffsetY > 85f) {
                                         visible = false
                                         onDismiss()
                                     } else {
@@ -172,124 +174,110 @@ fun BudsPopupOverlay(
                                     dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                                 }
                             )
-                        },
-                    shape = RoundedCornerShape(30.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, borderBrush),
-                    shadowElevation = 24.dp
+                        }
                 ) {
+                    // Diffused glass backdrop layer (no hard borders)
                     Box(
                         modifier = Modifier
+                            .matchParentSize()
                             .background(cardBgBrush)
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .blur((config.blurRadiusDp * 0.45f).dp)
+                    )
+
+                    // Soft ambient accent wash at top center
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        accent.copy(alpha = if (isDark) 0.14f else 0.10f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // Top pill handle + Title + Close button
+                        // Top bar: subtle drag pill + dismiss icon
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
-                                    .width(36.dp)
+                                    .align(Alignment.Center)
+                                    .width(34.dp)
                                     .height(4.dp)
                                     .clip(CircleShape)
-                                    .background(secondaryText.copy(alpha = 0.3f))
+                                    .background(secondaryText.copy(alpha = 0.28f))
                             )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            IconButton(
+                                onClick = {
+                                    visible = false
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(28.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(accent)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = batteryState.deviceName,
-                                            color = primaryText,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Connected",
-                                            color = accent,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        visible = false
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Dismiss",
-                                        tint = secondaryText,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cerrar",
+                                    tint = secondaryText.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                        // Centered Visual Showcase (Official PNG / Video / User GLB)
+                        VisualShowcaseContent(
+                            config = config,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(168.dp)
+                        )
 
-                            // Central 3D / Video / Image Showcase
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Device Name & Status
+                        Text(
+                            text = batteryState.deviceName,
+                            color = primaryText,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(176.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                // Subtle radial glow behind earbuds
-                                Box(
-                                    modifier = Modifier
-                                        .size(150.dp)
-                                        .background(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    accent.copy(alpha = 0.22f),
-                                                    Color.Transparent
-                                                )
-                                            ),
-                                            shape = CircleShape
-                                        )
-                                )
-                                VisualShowcaseContent(
-                                    config = config,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(176.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Battery Section (L / R / Case or Single)
-                            BatteryRowSection(
-                                batteryState = batteryState,
-                                accent = accent,
-                                isDark = isDark,
-                                primaryText = primaryText,
-                                secondaryText = secondaryText
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Conectado",
+                                color = secondaryText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Battery Indicators (L / R / Estuche)
+                        BatteryRowSection(
+                            batteryState = batteryState,
+                            accent = accent,
+                            isDark = isDark,
+                            primaryText = primaryText,
+                            secondaryText = secondaryText
+                        )
                     }
                 }
             }
@@ -305,7 +293,7 @@ private fun BatteryRowSection(
     primaryText: Color,
     secondaryText: Color
 ) {
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
+    val pillBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.045f)
 
     if (batteryState.hasDetailedLevels) {
         Row(
@@ -331,7 +319,7 @@ private fun BatteryRowSection(
                 modifier = Modifier.weight(1f)
             )
             BatteryPill(
-                label = "Case",
+                label = "Estuche",
                 percent = batteryState.case,
                 accent = accent,
                 pillBg = pillBg,
@@ -359,11 +347,11 @@ private fun BatteryRowSection(
                         imageVector = if (level != null) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Headphones,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Battery",
+                        text = "Batería",
                         color = secondaryText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -375,11 +363,11 @@ private fun BatteryRowSection(
                         LinearProgressIndicator(
                             progress = { level / 100f },
                             modifier = Modifier
-                                .width(90.dp)
-                                .height(6.dp)
+                                .width(92.dp)
+                                .height(4.dp)
                                 .clip(CircleShape),
                             color = batteryColor(level, accent),
-                            trackColor = secondaryText.copy(alpha = 0.2f),
+                            trackColor = secondaryText.copy(alpha = 0.18f),
                             strokeCap = StrokeCap.Round
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -392,7 +380,7 @@ private fun BatteryRowSection(
                     }
                 } else {
                     Text(
-                        text = "Connected",
+                        text = "Conectado",
                         color = primaryText,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
@@ -413,13 +401,13 @@ private fun BatteryPill(
     secondaryText: Color,
     modifier: Modifier = Modifier
 ) {
-    val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.3f)
+    val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.25f)
     val animatedProgress = remember(percent) { Animatable(0f) }
     LaunchedEffect(percent) {
         if (percent != null) {
             animatedProgress.animateTo(
                 targetValue = percent / 100f,
-                animationSpec = tween(550)
+                animationSpec = tween(480)
             )
         }
     }
@@ -437,9 +425,9 @@ private fun BatteryPill(
                 text = label,
                 color = secondaryText,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = if (percent != null) "$percent%" else "--",
                 color = primaryText,
@@ -451,10 +439,10 @@ private fun BatteryPill(
                 progress = { if (percent != null) animatedProgress.value else 0f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(3.dp)
                     .clip(CircleShape),
                 color = barColor,
-                trackColor = secondaryText.copy(alpha = 0.18f),
+                trackColor = secondaryText.copy(alpha = 0.16f),
                 strokeCap = StrokeCap.Round
             )
         }
