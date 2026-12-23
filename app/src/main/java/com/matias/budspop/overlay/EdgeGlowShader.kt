@@ -42,34 +42,35 @@ half4 main(float2 fragCoord) {
     float minDim = min(res.x, res.y);
     float aspect = res.x / res.y;
 
-    // 1. Water-drop Screen Ripple originating at bottom-center (0.5, 0.96)
-    float2 rippleOrigin = float2(0.5, 0.96);
+    // 1. Water-drop Screen Ripple originating at bottom-center (0.5, 1.0)
+    float2 rippleOrigin = float2(0.5, 1.0);
     float2 rDelta = uv - rippleOrigin;
     rDelta.x *= aspect;
     float rippleDist = length(rDelta);
-    float rippleRadius = uProgress * 1.48;
-    float bandDelta = rippleDist - rippleRadius;
+    float radius = uProgress * 1.45;
+    float distToWave = abs(rippleDist - radius);
+    float bandWidth = 0.22;
 
-    float waveEnv = exp(-abs(bandDelta) * 14.0) * smoothstep(0.0, 0.12, uProgress) * (1.0 - smoothstep(0.75, 1.0, uProgress) * 0.65);
-    float rippleWave = sin(bandDelta * 36.0) * waveEnv;
-    float2 rippleDir = normalize(rDelta + float2(0.0001));
-    float2 warpedCoord = fragCoord + rippleDir * (rippleWave * minDim * 0.028);
+    float envelope = smoothstep(bandWidth, 0.0, distToWave) * smoothstep(0.0, 0.08, uProgress);
+    float wave = sin((rippleDist - radius) * 30.0) * envelope;
+    float2 displacedUV = uv + normalize(rDelta + float2(0.0001)) * wave * 0.048;
+    float2 warpedCoord = displacedUV * res;
 
     // 2. Progressive directional reveal from bottom-center (0.5, 1.0) upward to top edge
-    float2 revealDelta = uv - float2(0.5, 1.0);
+    float2 revealDelta = displacedUV - float2(0.5, 1.0);
     revealDelta.x *= aspect * 0.65;
     float normDist = length(revealDelta) / 1.18;
-    float revealFront = uProgress * 1.32;
-    float revealMask = 1.0 - smoothstep(revealFront - 0.28, revealFront, normDist);
+    float revealFront = uProgress * 1.35;
+    float revealMask = 1.0 - smoothstep(revealFront - 0.30, revealFront, normDist);
 
-    // 3. Perimeter distance & exponential falloff using warped coordinates
+    // 3. Perimeter distance & exponential falloff using displaced coordinates
     float2 p = warpedCoord - halfRes;
     float cornerR = minDim * 0.095;
     float edgeDist = max(-sdRoundedBox(p, halfRes, cornerR), 0.0);
 
     float tightRim = exp(-edgeDist / (minDim * 0.018));
-    float softBloom = exp(-edgeDist / (minDim * 0.070)) * 0.56;
-    float outerFade = 1.0 - smoothstep(0.0, minDim * 0.25, edgeDist);
+    float softBloom = exp(-edgeDist / (minDim * 0.072)) * 0.56;
+    float outerFade = 1.0 - smoothstep(0.0, minDim * 0.26, edgeDist);
     float edgeMask = (tightRim + softBloom) * outerFade;
 
     // 4. 4 orbiting iridescent light foci
@@ -78,26 +79,27 @@ half4 main(float2 fragCoord) {
     float2 l3 = orbitPoint(iTime * 0.52 + 3.14, halfRes);
     float2 l4 = orbitPoint(-iTime * 0.78 + 4.71, halfRes);
 
-    float radius = minDim * 0.62;
-    float w1 = exp(-length(p - l1) / radius);
-    float w2 = exp(-length(p - l2) / radius);
-    float w3 = exp(-length(p - l3) / radius);
-    float w4 = exp(-length(p - l4) / radius);
+    float focusRadius = minDim * 0.62;
+    float w1 = exp(-length(p - l1) / focusRadius);
+    float w2 = exp(-length(p - l2) / focusRadius);
+    float w3 = exp(-length(p - l3) / focusRadius);
+    float w4 = exp(-length(p - l4) / focusRadius);
     float wSum = max(w1 + w2 + w3 + w4, 0.001);
 
     half3 lightCol = half3(
         (iCol1 * w1 + iCol2 * w2 + iCol3 * w3 + iCol4 * w4) / wSum
     );
 
-    // Specular rim + crest shimmer along the water ripple wave
+    // Specular rim + clear luminous crest sweeping along the water ripple wave
     float rimSpec = pow(tightRim, 2.2) * (0.38 + 0.22 * sin(iTime * 2.4 + atan(p.y, p.x) * 2.0));
-    float crestSpec = max(rippleWave, 0.0) * 0.26;
-    lightCol = mix(lightCol, half3(1.0, 1.0, 1.0), half(clamp(rimSpec + crestSpec, 0.0, 0.7)));
+    float crestBand = smoothstep(0.14, 0.0, distToWave) * smoothstep(0.0, 0.10, uProgress) * (1.0 - smoothstep(0.82, 1.0, uProgress) * 0.65);
+    float crestHighlight = pow(crestBand, 1.5) * (0.65 + 0.35 * max(wave, 0.0));
+    lightCol = mix(lightCol, half3(1.0, 1.0, 1.0), half(clamp(rimSpec + crestHighlight * 0.55, 0.0, 0.78)));
 
     float modeGain = mix(0.74, 0.94, iIsDark);
     float edgeAlpha = edgeMask * revealMask * modeGain;
-    float rippleAlpha = max(rippleWave, 0.0) * 0.14 * revealMask;
-    float alpha = clamp((edgeAlpha + rippleAlpha) * smoothstep(0.0, 0.08, uProgress), 0.0, 1.0);
+    float rippleAlpha = crestHighlight * 0.34;
+    float alpha = clamp((edgeAlpha + rippleAlpha) * smoothstep(0.0, 0.06, uProgress), 0.0, 1.0);
 
     return half4(lightCol * alpha, alpha);
 }

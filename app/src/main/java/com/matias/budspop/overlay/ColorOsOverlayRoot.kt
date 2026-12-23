@@ -6,6 +6,7 @@ import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -30,11 +31,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -110,8 +109,9 @@ fun ColorOsOverlayRoot(
 
     val accent = colorScheme.primary
 
-    // Single clock/controller driving both full-screen edge glow and bottom-origin card expansion
+    // Synchronized reveal clocks starting on the exact same frame
     val enterProgress = remember { Animatable(0f) }
+    val shaderProgress = remember { Animatable(0f) }
     var shaderTime by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
@@ -120,7 +120,8 @@ fun ColorOsOverlayRoot(
         if (isDismissing) return
         isDismissing = true
         scope.launch {
-            enterProgress.animateTo(0f, tween(210))
+            launch { shaderProgress.animateTo(0f, tween(240)) }
+            enterProgress.animateTo(0f, tween(240))
             onDismiss()
         }
     }
@@ -128,11 +129,17 @@ fun ColorOsOverlayRoot(
     LaunchedEffect(Unit) {
         withFrameNanos { }
         launch {
+            shaderProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
             enterProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 280f
+                    dampingRatio = 0.74f,
+                    stiffness = 175f
                 )
             )
         }
@@ -148,7 +155,8 @@ fun ColorOsOverlayRoot(
         delay(config.displayDurationMs)
         if (!isDismissing) {
             isDismissing = true
-            enterProgress.animateTo(0f, tween(210))
+            launch { shaderProgress.animateTo(0f, tween(240)) }
+            enterProgress.animateTo(0f, tween(240))
             onDismiss()
         }
     }
@@ -168,7 +176,7 @@ fun ColorOsOverlayRoot(
                 .organicEdgeGlow(
                     style = config.glowStyle,
                     isDark = isDark,
-                    progressProvider = { enterProgress.value.coerceIn(0f, 1f) },
+                    progressProvider = { shaderProgress.value.coerceIn(0f, 1f) },
                     timeProvider = { shaderTime }
                 ),
             contentAlignment = Alignment.BottomCenter
@@ -262,53 +270,29 @@ fun ColorOsOverlayRoot(
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = batteryState.deviceName,
-                                color = primaryText,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BluetoothAudio,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "Conectado",
-                                    color = secondaryText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = { triggerDismiss() },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isDark) Color.Black.copy(alpha = 0.25f)
-                                    else Color.White.copy(alpha = 0.45f)
-                                )
-                        ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = batteryState.deviceName,
+                            color = primaryText,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Cerrar",
-                                tint = primaryText.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.BluetoothAudio,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Conectado",
+                                color = secondaryText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
