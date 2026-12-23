@@ -134,15 +134,11 @@ class BudsPrefs(context: Context) {
         if (id != null && id in config.blockedDevices) return false
         if (id != null && id in config.allowedDevices) return true
 
-        val classAllowed = if (rawClassInt != null) {
+        return if (rawClassInt != null) {
             BluetoothClassFilter.isHeadphoneOrEarbudsInt(rawClassInt)
         } else {
             BluetoothClassFilter.isHeadphoneOrEarbuds(btClass)
         }
-        if (!classAllowed) return false
-
-        if (config.matchAnyAudioDevice) return true
-        return !name.isNullOrBlank() && name.contains(config.targetDeviceName, ignoreCase = true)
     }
 
     fun saveDetailedBattery(deviceKey: String, left: Int?, right: Int?, case: Int?) {
