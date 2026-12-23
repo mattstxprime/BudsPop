@@ -123,8 +123,10 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         // Start a clean session with null battery levels (no fake 100% or stale values),
         // open the overlay immediately, and poll real metadata in background.
-        BatteryStateRepository.startSession(deviceName, forceDetailedLayout = true)
-        BatteryStateRepository.startMetadataPolling(device, deviceName)
+        val deviceKey = device.address ?: deviceName
+        BatteryStateRepository.init(context)
+        BatteryStateRepository.startSession(deviceName, forceDetailedLayout = true, deviceKey = deviceKey)
+        BatteryStateRepository.startMetadataPolling(context, device, deviceName)
 
         OverlayController.show(
             context = context,

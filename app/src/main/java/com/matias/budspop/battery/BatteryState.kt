@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
+import android.content.Context
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.matias.budspop.data.BudsPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,12 +47,22 @@ object BatteryStateRepository {
     private var pollingJob: Job? = null
     @Volatile
     private var sessionStartMs: Long = 0L
+    @Volatile
+    private var activeCacheKey: String? = null
+    @Volatile
+    private var prefsRef: BudsPrefs? = null
 
     private val _batteryFlow = MutableStateFlow<BatteryState?>(null)
     val batteryFlow: StateFlow<BatteryState?> = _batteryFlow.asStateFlow()
 
     private val _isConnectedFlow = MutableStateFlow(false)
     val isConnectedFlow: StateFlow<Boolean> = _isConnectedFlow.asStateFlow()
+
+    fun init(context: Context) {
+        if (prefsRef == null) {
+            prefsRef = BudsPrefs(context.applicationContext)
+        }
+    }
 
     @Synchronized
     fun setConnected(connected: Boolean) {
@@ -59,14 +71,21 @@ object BatteryStateRepository {
             pollingJob?.cancel()
             pollingJob = null
             sessionStartMs = 0L
+            activeCacheKey = null
             _batteryFlow.value = null
             Log.d(TAG, "Device disconnected -> cleared battery StateFlow")
         }
     }
 
     @Synchronized
-    fun startSession(deviceName: String, forceDetailedLayout: Boolean = true, resetIfSame: Boolean = false) {
+    fun startSession(
+        deviceName: String,
+        forceDetailedLayout: Boolean = true,
+        resetIfSame: Boolean = false,
+        deviceKey: String = deviceName
+    ) {
         _isConnectedFlow.value = true
+        activeCacheKey = deviceKey
         val current = _batteryFlow.value
         val now = System.currentTimeMillis()
         if (!resetIfSame && current != null && current.deviceName.equals(deviceName, ignoreCase = true) && (now - sessionStartMs) < 10_000L) {
@@ -85,17 +104,20 @@ object BatteryStateRepository {
             isFromFastPair = false
         )
         _batteryFlow.value = initial
-        Log.d(TAG, "Session started for '$deviceName' (all levels null, waiting 4s for real data)")
+        Log.d(TAG, "Session started for '$deviceName' key='$deviceKey' (waiting 4s for real data)")
     }
 
-    fun startMetadataPolling(device: BluetoothDevice, deviceName: String) {
+    fun startMetadataPolling(context: Context, device: BluetoothDevice, deviceName: String) {
+        init(context)
+        val deviceKey = device.address ?: deviceName
+        activeCacheKey = deviceKey
         if (pollingJob?.isActive == true) return
         pollingJob = scope.launch {
-            // Poll every 250ms for 4.0s (16 attempts) during the 4s reveal window
-            repeat(16) { attempt ->
+            // Active polling every 300ms during the 4s reveal window (14 attempts = 4.2s)
+            repeat(14) { attempt ->
                 val detailed = BluetoothBatteryReader.readDetailedMetadata(device, deviceName)
                 if (detailed != null && detailed.hasDetailedLevels) {
-                    mergeAndEmit(detailed, source = "getMetadata(attempt=$attempt)")
+                    mergeAndEmit(detailed, source = "getMetadata(attempt=$attempt)", cacheKey = deviceKey)
                 } else {
                     val single = BluetoothBatteryReader.readLevel(device)
                     if (single != null) {
@@ -107,13 +129,41 @@ object BatteryStateRepository {
                                     single = single,
                                     forceDetailedLayout = current?.forceDetailedLayout ?: false
                                 ),
-                                source = "getBatteryLevel(attempt=$attempt)"
+                                source = "getBatteryLevel(attempt=$attempt)",
+                                cacheKey = deviceKey
                             )
                         }
                     }
                 }
-                delay(250L)
+                delay(300L)
             }
+            // At t ~ 4s: if any field is still null, fill from MAC backup cache (never show -- if known)
+            applyMacBackupFallbackIfNeeded(deviceKey, deviceName)
+        }
+    }
+
+    @Synchronized
+    fun applyMacBackupFallbackIfNeeded(deviceKey: String? = activeCacheKey, displayName: String) {
+        val resolvedKey = deviceKey ?: return
+        val current = _batteryFlow.value ?: return
+        if (current.left != null && current.right != null && current.case != null) return
+        val cached = prefsRef?.getCachedDetailedBattery(resolvedKey, displayName)
+            ?: prefsRef?.getCachedDetailedBattery(displayName, displayName)
+            ?: return
+
+        val filled = current.copy(
+            left = current.left ?: cached.left,
+            right = current.right ?: cached.right,
+            case = current.case ?: cached.case,
+            forceDetailedLayout = current.forceDetailedLayout || cached.hasDetailedLevels,
+            timestamp = System.currentTimeMillis()
+        )
+        if (filled != current) {
+            _batteryFlow.value = filled
+            Log.d(
+                TAG,
+                "Applied MAC backup cache [$deviceKey]: L=${filled.left} R=${filled.right} Case=${filled.case}"
+            )
         }
     }
 
@@ -123,7 +173,7 @@ object BatteryStateRepository {
             Log.d(TAG, "Ignored early (<1500ms) FastPair 100/100/100 packet for '${state.deviceName}'")
             return
         }
-        mergeAndEmit(state, source = "FastPairNotification")
+        mergeAndEmit(state, source = "FastPairNotification", cacheKey = activeCacheKey ?: state.deviceName)
     }
 
     fun updateSingleLevel(deviceName: String, level: Int) {
@@ -132,7 +182,8 @@ object BatteryStateRepository {
         if (current.hasDetailedLevels) return
         mergeAndEmit(
             current.copy(deviceName = deviceName, single = level, timestamp = System.currentTimeMillis()),
-            source = "BATTERY_LEVEL_CHANGED"
+            source = "BATTERY_LEVEL_CHANGED",
+            cacheKey = activeCacheKey ?: deviceName
         )
     }
 
@@ -141,11 +192,12 @@ object BatteryStateRepository {
         pollingJob?.cancel()
         pollingJob = null
         sessionStartMs = 0L
+        activeCacheKey = null
         _batteryFlow.value = null
     }
 
     @Synchronized
-    private fun mergeAndEmit(incoming: BatteryState, source: String) {
+    private fun mergeAndEmit(incoming: BatteryState, source: String, cacheKey: String) {
         val prev = _batteryFlow.value
         val validL = incoming.left?.takeIf { it in 0..100 }
         val validR = incoming.right?.takeIf { it in 0..100 }
@@ -153,7 +205,6 @@ object BatteryStateRepository {
         val validS = incoming.single?.takeIf { it in 0..100 }
 
         val merged = if (prev != null && prev.deviceName.equals(incoming.deviceName, ignoreCase = true)) {
-            // Lock/retain valid values: never overwrite a valid 0..100 value with null
             BatteryState(
                 deviceName = incoming.deviceName,
                 left = validL ?: prev.left,
@@ -168,6 +219,12 @@ object BatteryStateRepository {
             incoming.copy(left = validL, right = validR, case = validC, single = validS)
         }
         _batteryFlow.value = merged
+        if (merged.hasDetailedLevels) {
+            prefsRef?.saveDetailedBattery(cacheKey, merged.left, merged.right, merged.case)
+            if (!cacheKey.equals(merged.deviceName, ignoreCase = true)) {
+                prefsRef?.saveDetailedBattery(merged.deviceName, merged.left, merged.right, merged.case)
+            }
+        }
         Log.d(
             TAG,
             "StateFlow emit [$source]: name='${merged.deviceName}' L=${merged.left} R=${merged.right} Case=${merged.case} Single=${merged.single}"

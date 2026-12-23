@@ -42,6 +42,10 @@ data class BudsConfig(
     val enableAuraEffect: Boolean = true,
     val enableBlurEffect: Boolean = true,
     val blurRadiusDp: Float = 28f,
+    val playPhoneConnectSound: Boolean = true,
+    val customPhoneSoundPath: String? = null,
+    val phoneSoundVolume: Float = 0.85f,
+    val enableVideoAudioOnBudsOnly: Boolean = false,
     val customVideoPath: String? = null,
     val customImagePath: String? = null,
     val cardOpacity: Float = 0.88f,
@@ -80,6 +84,10 @@ class BudsPrefs(context: Context) {
             enableAuraEffect = prefs.getBoolean(KEY_ENABLE_AURA, true),
             enableBlurEffect = prefs.getBoolean(KEY_ENABLE_BLUR, true),
             blurRadiusDp = prefs.getFloat(KEY_BLUR_RADIUS, 28f).coerceIn(8f, 50f),
+            playPhoneConnectSound = prefs.getBoolean(KEY_PHONE_SOUND, true),
+            customPhoneSoundPath = prefs.getString(KEY_CUSTOM_PHONE_SOUND, null)?.takeIf { File(it).exists() },
+            phoneSoundVolume = prefs.getFloat(KEY_PHONE_SOUND_VOL, 0.85f).coerceIn(0.1f, 1.0f),
+            enableVideoAudioOnBudsOnly = prefs.getBoolean(KEY_VIDEO_AUDIO_BUDS, false),
             customVideoPath = prefs.getString(KEY_CUSTOM_VIDEO, null)?.takeIf { File(it).exists() },
             customImagePath = prefs.getString(KEY_CUSTOM_IMAGE, null)?.takeIf { File(it).exists() },
             cardOpacity = prefs.getFloat(KEY_CARD_OPACITY, 0.88f).coerceIn(0.45f, 1.0f),
@@ -101,6 +109,10 @@ class BudsPrefs(context: Context) {
             .putBoolean(KEY_ENABLE_AURA, config.enableAuraEffect)
             .putBoolean(KEY_ENABLE_BLUR, config.enableBlurEffect)
             .putFloat(KEY_BLUR_RADIUS, config.blurRadiusDp)
+            .putBoolean(KEY_PHONE_SOUND, config.playPhoneConnectSound)
+            .putString(KEY_CUSTOM_PHONE_SOUND, config.customPhoneSoundPath)
+            .putFloat(KEY_PHONE_SOUND_VOL, config.phoneSoundVolume)
+            .putBoolean(KEY_VIDEO_AUDIO_BUDS, config.enableVideoAudioOnBudsOnly)
             .putString(KEY_CUSTOM_VIDEO, config.customVideoPath)
             .putString(KEY_CUSTOM_IMAGE, config.customImagePath)
             .putFloat(KEY_CARD_OPACITY, config.cardOpacity)
@@ -178,6 +190,18 @@ class BudsPrefs(context: Context) {
         return mode to saved
     }
 
+    fun importAudioAsset(uri: Uri): String? {
+        val ext = queryExtension(uri) ?: "mp3"
+        val dir = File(appContext.filesDir, "custom_assets").apply { mkdirs() }
+        val dest = File(dir, "connect_chime.$ext")
+        return runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        }.getOrNull()
+    }
+
     private fun queryExtension(uri: Uri): String? {
         val name = appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor ->
@@ -196,6 +220,10 @@ class BudsPrefs(context: Context) {
         private const val KEY_ENABLE_AURA = "enable_aura_effect"
         private const val KEY_ENABLE_BLUR = "enable_blur_effect"
         private const val KEY_BLUR_RADIUS = "blur_radius_dp"
+        private const val KEY_PHONE_SOUND = "play_phone_connect_sound"
+        private const val KEY_CUSTOM_PHONE_SOUND = "custom_phone_sound_path"
+        private const val KEY_PHONE_SOUND_VOL = "phone_sound_volume"
+        private const val KEY_VIDEO_AUDIO_BUDS = "enable_video_audio_on_buds_only"
         private const val KEY_CUSTOM_VIDEO = "custom_video_path"
         private const val KEY_CUSTOM_IMAGE = "custom_image_path"
         private const val KEY_CARD_OPACITY = "card_opacity"

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -169,6 +170,17 @@ private fun SettingsScreen(
                     CardMediaMode.CINEMATIC_SHADER -> config.copy(mediaMode = mode)
                 }
                 onConfigChange(updated)
+            }
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val path = prefs.importAudioAsset(uri)
+            if (path != null) {
+                onConfigChange(config.copy(customPhoneSoundPath = path, playPhoneConnectSound = true))
             }
         }
     }
@@ -437,6 +449,102 @@ private fun SettingsScreen(
                         value = config.blurRadiusDp,
                         onValueChange = { onConfigChange(config.copy(blurRadiusDp = it)) },
                         valueRange = 8f..50f
+                    )
+                }
+            }
+
+            // Audio & Sounds
+            CleanSection(title = "Audio y Sonidos") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Sonido de confirmación en el teléfono",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Suena por el altavoz del Motorola aunque los auriculares estén conectados",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = config.playPhoneConnectSound,
+                        onCheckedChange = { onConfigChange(config.copy(playPhoneConnectSound = it)) }
+                    )
+                }
+
+                if (config.playPhoneConnectSound) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Volumen del tono", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${(config.phoneSoundVolume * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Slider(
+                        value = config.phoneSoundVolume,
+                        onValueChange = { onConfigChange(config.copy(phoneSoundVolume = it)) },
+                        valueRange = 0.1f..1.0f
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = config.customPhoneSoundPath?.let { File(it).name } ?: "Tono integrado (Elegir audio)",
+                                maxLines = 1
+                            )
+                        }
+                        if (config.customPhoneSoundPath != null) {
+                            IconButton(onClick = { onConfigChange(config.copy(customPhoneSoundPath = null)) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Usar tono integrado")
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Audio del video de fondo (solo auriculares)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Silenciado en el altavoz del teléfono; solo suena al conectarse por Bluetooth",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = config.enableVideoAudioOnBudsOnly,
+                        onCheckedChange = { onConfigChange(config.copy(enableVideoAudioOnBudsOnly = it)) }
                     )
                 }
             }
@@ -780,8 +888,10 @@ private fun syncRealConnectionState(context: android.content.Context) {
 
     if ((a2dpConnected || hfpConnected) && connectedHeadphone != null) {
         val name = connectedHeadphone.name?.takeIf { it.isNotBlank() } ?: BudsConfig.DEFAULT_DEVICE_NAME
-        BatteryStateRepository.startSession(name, forceDetailedLayout = true)
-        BatteryStateRepository.startMetadataPolling(connectedHeadphone, name)
+        val key = connectedHeadphone.address ?: name
+        BatteryStateRepository.init(context)
+        BatteryStateRepository.startSession(name, forceDetailedLayout = true, deviceKey = key)
+        BatteryStateRepository.startMetadataPolling(context, connectedHeadphone, name)
     } else {
         BatteryStateRepository.setConnected(false)
     }

@@ -1,7 +1,11 @@
 package com.matias.budspop.overlay
 
+import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
@@ -74,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -82,6 +88,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import com.matias.budspop.audio.AudioRouter
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
@@ -258,6 +265,7 @@ fun ColorOsOverlayRoot(
                 CardBackgroundMediaLayer(
                     config = config,
                     isDark = isDark,
+                    isDismissing = isDismissing,
                     timeProvider = { shaderTime },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -365,6 +373,7 @@ fun ColorOsOverlayRoot(
 private fun CardBackgroundMediaLayer(
     config: BudsConfig,
     isDark: Boolean,
+    isDismissing: Boolean,
     timeProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
@@ -373,7 +382,12 @@ private fun CardBackgroundMediaLayer(
 
     when {
         config.mediaMode == CardMediaMode.VIDEO && videoPath != null -> {
-            FullBleedVideoBackground(videoPath = videoPath, modifier = modifier)
+            FullBleedVideoBackground(
+                videoPath = videoPath,
+                enableAudioOnBudsOnly = config.enableVideoAudioOnBudsOnly,
+                isDismissing = isDismissing,
+                modifier = modifier
+            )
         }
         config.mediaMode == CardMediaMode.IMAGE && imagePath != null -> {
             val context = LocalContext.current
@@ -408,20 +422,78 @@ private fun CardBackgroundMediaLayer(
 @Composable
 private fun FullBleedVideoBackground(
     videoPath: String,
+    enableAudioOnBudsOnly: Boolean,
+    isDismissing: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
     var videoWidth by remember { mutableStateOf(0) }
     var videoHeight by remember { mutableStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    var connectedBtDevice by remember {
+        mutableStateOf(if (enableAudioOnBudsOnly) AudioRouter.findConnectedBluetoothOutput(audioManager) else null)
+    }
 
     val player = remember(videoPath) {
         ExoPlayer.Builder(context).build().apply {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+            setAudioAttributes(attrs, false)
             setMediaItem(MediaItem.fromUri(Uri.fromFile(File(videoPath))))
             repeatMode = Player.REPEAT_MODE_ONE
             volume = 0f
             prepare()
             playWhenReady = true
+        }
+    }
+
+    // Monitor Bluetooth audio output devices in real time
+    DisposableEffect(enableAudioOnBudsOnly, player) {
+        if (!enableAudioOnBudsOnly) {
+            player.volume = 0f
+            onDispose { }
+        } else {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    connectedBtDevice = AudioRouter.findConnectedBluetoothOutput(audioManager)
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    connectedBtDevice = AudioRouter.findConnectedBluetoothOutput(audioManager)
+                }
+            }
+            audioManager.registerAudioDeviceCallback(callback, null)
+            connectedBtDevice = AudioRouter.findConnectedBluetoothOutput(audioManager)
+            onDispose {
+                audioManager.unregisterAudioDeviceCallback(callback)
+            }
+        }
+    }
+
+    // Route & fade video audio strictly to Bluetooth earbuds, never phone speaker
+    LaunchedEffect(enableAudioOnBudsOnly, connectedBtDevice, isDismissing) {
+        val bt = connectedBtDevice
+        if (!enableAudioOnBudsOnly || bt == null) {
+            player.volume = 0f
+        } else if (isDismissing) {
+            val startVol = player.volume
+            for (step in 1..6) {
+                player.volume = (startVol * (1f - step / 6f)).coerceAtLeast(0f)
+                delay(35L)
+            }
+            player.volume = 0f
+        } else {
+            runCatching { player.setPreferredAudioDevice(bt) }
+            val startVol = player.volume
+            for (step in 1..10) {
+                player.volume = startVol + (1f - startVol) * (step / 10f)
+                delay(40L)
+            }
         }
     }
 

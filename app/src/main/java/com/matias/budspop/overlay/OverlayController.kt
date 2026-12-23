@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.matias.budspop.audio.AudioRouter
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
@@ -145,6 +146,7 @@ object OverlayController {
                 wm.addView(container, params)
                 overlayView = container
                 overlayParams = params
+                AudioRouter.playPhoneConfirmationChime(appContext, config)
                 Log.d(TAG, "Edge-to-edge overlay shown for ${batteryState.deviceName} (aura=${config.enableAuraEffect}, blur=${config.enableBlurEffect})")
             }.onFailure { err ->
                 Log.e(TAG, "Failed to add overlay view", err)
