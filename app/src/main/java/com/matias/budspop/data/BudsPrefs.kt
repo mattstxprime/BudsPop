@@ -27,12 +27,18 @@ enum class ThemeMode(val label: String) {
     DARK("Oscuro")
 }
 
+enum class DismissMode(val label: String) {
+    AUTO_TIMER("Automático (Temporizador)"),
+    ON_INTERACT("Hasta interactuar")
+}
+
 data class BudsConfig(
     val targetDeviceName: String = DEFAULT_DEVICE_NAME,
     val matchAnyAudioDevice: Boolean = true,
     val mediaMode: CardMediaMode = CardMediaMode.CINEMATIC_SHADER,
     val glowStyle: GlowStyle = GlowStyle.IRIDESCENT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dismissMode: DismissMode = DismissMode.AUTO_TIMER,
     val customVideoPath: String? = null,
     val customImagePath: String? = null,
     val cardOpacity: Float = 0.88f,
@@ -57,6 +63,8 @@ class BudsPrefs(context: Context) {
         val glow = runCatching { GlowStyle.valueOf(glowName ?: "") }.getOrDefault(GlowStyle.IRIDESCENT)
         val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }.getOrDefault(ThemeMode.SYSTEM)
+        val dismissName = prefs.getString(KEY_DISMISS_MODE, DismissMode.AUTO_TIMER.name)
+        val dismiss = runCatching { DismissMode.valueOf(dismissName ?: "") }.getOrDefault(DismissMode.AUTO_TIMER)
 
         return BudsConfig(
             targetDeviceName = prefs.getString(KEY_TARGET_DEVICE, BudsConfig.DEFAULT_DEVICE_NAME)
@@ -65,6 +73,7 @@ class BudsPrefs(context: Context) {
             mediaMode = media,
             glowStyle = glow,
             themeMode = theme,
+            dismissMode = dismiss,
             customVideoPath = prefs.getString(KEY_CUSTOM_VIDEO, null)?.takeIf { File(it).exists() },
             customImagePath = prefs.getString(KEY_CUSTOM_IMAGE, null)?.takeIf { File(it).exists() },
             cardOpacity = prefs.getFloat(KEY_CARD_OPACITY, 0.88f).coerceIn(0.45f, 1.0f),
@@ -82,6 +91,7 @@ class BudsPrefs(context: Context) {
             .putString(KEY_MEDIA_MODE, config.mediaMode.name)
             .putString(KEY_GLOW_STYLE, config.glowStyle.name)
             .putString(KEY_THEME_MODE, config.themeMode.name)
+            .putString(KEY_DISMISS_MODE, config.dismissMode.name)
             .putString(KEY_CUSTOM_VIDEO, config.customVideoPath)
             .putString(KEY_CUSTOM_IMAGE, config.customImagePath)
             .putFloat(KEY_CARD_OPACITY, config.cardOpacity)
@@ -173,6 +183,7 @@ class BudsPrefs(context: Context) {
         private const val KEY_MEDIA_MODE = "media_mode"
         private const val KEY_GLOW_STYLE = "glow_style"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_DISMISS_MODE = "dismiss_mode"
         private const val KEY_CUSTOM_VIDEO = "custom_video_path"
         private const val KEY_CUSTOM_IMAGE = "custom_image_path"
         private const val KEY_CARD_OPACITY = "card_opacity"

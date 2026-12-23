@@ -15,6 +15,7 @@ import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.battery.BluetoothBatteryCache
 import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsPrefs
+import com.matias.budspop.data.DismissMode
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
 
@@ -37,10 +38,15 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             }
 
             val themeArg = intent.getStringExtra("theme_mode")
-            val overrideConfig = if (themeArg != null) {
+            val dismissArg = intent.getStringExtra("dismiss_mode")
+            var overrideConfig = if (themeArg != null) {
                 val parsedTheme = runCatching { ThemeMode.valueOf(themeArg.uppercase()) }.getOrNull()
                 if (parsedTheme != null) baseConfig.copy(themeMode = parsedTheme) else baseConfig
             } else baseConfig
+            if (dismissArg != null) {
+                val parsedDismiss = runCatching { DismissMode.valueOf(dismissArg.uppercase()) }.getOrNull()
+                if (parsedDismiss != null) overrideConfig = overrideConfig.copy(dismissMode = parsedDismiss)
+            }
 
             val left = intent.getIntExtra("left", -1).takeIf { it in 0..100 }
             val right = intent.getIntExtra("right", -1).takeIf { it in 0..100 }
@@ -56,9 +62,9 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 forceDetailedLayout = left != null || right != null || caseLevel != null,
                 isFromFastPair = true
             )
-            BatteryStateRepository.startSession(deviceName, forceDetailedLayout = testState.forceDetailedLayout)
+            BatteryStateRepository.startSession(deviceName, forceDetailedLayout = testState.forceDetailedLayout, resetIfSame = !testState.hasAnyLevel)
             if (testState.hasAnyLevel) {
-                BatteryStateRepository.updateFromFastPair(testState)
+                BatteryStateRepository.updateFromFastPair(testState, isTest = true)
             }
             OverlayController.show(
                 context = context,

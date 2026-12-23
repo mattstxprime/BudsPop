@@ -86,6 +86,7 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.CardMediaMode
+import com.matias.budspop.data.DismissMode
 import com.matias.budspop.data.ThemeMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -126,7 +127,7 @@ fun ColorOsOverlayRoot(
     var shaderTime by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
-    var minDelayElapsed by remember { mutableStateOf(false) }
+    var infoRevealed by remember { mutableStateOf(false) }
 
     fun triggerDismiss() {
         if (isDismissing) return
@@ -156,9 +157,9 @@ fun ColorOsOverlayRoot(
             )
         }
         launch {
-            // Oppo-style intentional reveal delay while real battery data settles
-            delay(800L)
-            minDelayElapsed = true
+            // 4-second intentional reveal delay for both device name & real battery data
+            delay(4000L)
+            infoRevealed = true
         }
         val startNanos = withFrameNanos { it }
         while (isActive) {
@@ -168,14 +169,16 @@ fun ColorOsOverlayRoot(
         }
     }
 
-    LaunchedEffect(config.displayDurationMs) {
-        // Add +1s extra permanence so the delayed battery reveal is comfortably readable
-        delay(config.displayDurationMs + 1000L)
-        if (!isDismissing) {
-            isDismissing = true
-            launch { shaderProgress.animateTo(0f, tween(240)) }
-            enterProgress.animateTo(0f, tween(240))
-            onDismiss()
+    LaunchedEffect(config.dismissMode, config.displayDurationMs) {
+        if (config.dismissMode == DismissMode.AUTO_TIMER) {
+            // Wait 4s reveal delay + configured display duration AFTER info appears
+            delay(4000L + config.displayDurationMs)
+            if (!isDismissing) {
+                isDismissing = true
+                launch { shaderProgress.animateTo(0f, tween(240)) }
+                enterProgress.animateTo(0f, tween(240))
+                onDismiss()
+            }
         }
     }
 
@@ -220,7 +223,11 @@ fun ColorOsOverlayRoot(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) { /* Consume card taps */ }
+                    ) {
+                        if (config.dismissMode == DismissMode.ON_INTERACT) {
+                            triggerDismiss()
+                        }
+                    }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -288,36 +295,42 @@ fun ColorOsOverlayRoot(
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = effectiveBattery.deviceName,
-                            color = primaryText,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.BluetoothAudio,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
+                    AnimatedVisibility(
+                        visible = infoRevealed,
+                        enter = fadeIn(tween(380)) + slideInVertically(tween(380)) { -it / 4 },
+                        exit = fadeOut(tween(150))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "Conectado",
-                                color = secondaryText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                text = effectiveBattery.deviceName,
+                                color = primaryText,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BluetoothAudio,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Conectado",
+                                    color = secondaryText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
 
                     AnimatedVisibility(
-                        visible = minDelayElapsed && effectiveBattery.hasAnyLevel,
-                        enter = fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 3 },
+                        visible = infoRevealed,
+                        enter = fadeIn(tween(380)) + slideInVertically(tween(380)) { it / 3 },
                         exit = fadeOut(tween(150))
                     ) {
                         BatteryRowSection(

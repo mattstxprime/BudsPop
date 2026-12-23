@@ -43,12 +43,22 @@ object BatteryStateRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollingJob: Job? = null
+    @Volatile
+    private var sessionStartMs: Long = 0L
 
     private val _batteryFlow = MutableStateFlow<BatteryState?>(null)
     val batteryFlow: StateFlow<BatteryState?> = _batteryFlow.asStateFlow()
 
-    fun startSession(deviceName: String, forceDetailedLayout: Boolean = true) {
+    @Synchronized
+    fun startSession(deviceName: String, forceDetailedLayout: Boolean = true, resetIfSame: Boolean = false) {
+        val current = _batteryFlow.value
+        val now = System.currentTimeMillis()
+        if (!resetIfSame && current != null && current.deviceName.equals(deviceName, ignoreCase = true) && (now - sessionStartMs) < 10_000L) {
+            Log.d(TAG, "Session already active for '$deviceName', preserving locked values L=${current.left} R=${current.right} Case=${current.case}")
+            return
+        }
         pollingJob?.cancel()
+        sessionStartMs = now
         val initial = BatteryState(
             deviceName = deviceName,
             left = null,
@@ -59,14 +69,14 @@ object BatteryStateRepository {
             isFromFastPair = false
         )
         _batteryFlow.value = initial
-        Log.d(TAG, "Session started for '$deviceName' (all levels null, waiting for real data)")
+        Log.d(TAG, "Session started for '$deviceName' (all levels null, waiting 4s for real data)")
     }
 
     fun startMetadataPolling(device: BluetoothDevice, deviceName: String) {
-        pollingJob?.cancel()
+        if (pollingJob?.isActive == true) return
         pollingJob = scope.launch {
-            // Poll every 250ms for up to 2.5s (10 iterations) while BT profiles & metadata settle
-            repeat(10) { attempt ->
+            // Poll every 250ms for 4.0s (16 attempts) during the 4s reveal window
+            repeat(16) { attempt ->
                 val detailed = BluetoothBatteryReader.readDetailedMetadata(device, deviceName)
                 if (detailed != null && detailed.hasDetailedLevels) {
                     mergeAndEmit(detailed, source = "getMetadata(attempt=$attempt)")
@@ -91,7 +101,12 @@ object BatteryStateRepository {
         }
     }
 
-    fun updateFromFastPair(state: BatteryState) {
+    fun updateFromFastPair(state: BatteryState, isTest: Boolean = false) {
+        val elapsed = System.currentTimeMillis() - sessionStartMs
+        if (!isTest && elapsed < 1500L && state.left == 100 && state.right == 100 && state.case == 100) {
+            Log.d(TAG, "Ignored early (<1500ms) FastPair 100/100/100 packet for '${state.deviceName}'")
+            return
+        }
         mergeAndEmit(state, source = "FastPairNotification")
     }
 
@@ -105,28 +120,36 @@ object BatteryStateRepository {
         )
     }
 
+    @Synchronized
     fun clearSession() {
         pollingJob?.cancel()
         pollingJob = null
+        sessionStartMs = 0L
         _batteryFlow.value = null
     }
 
     @Synchronized
     private fun mergeAndEmit(incoming: BatteryState, source: String) {
         val prev = _batteryFlow.value
+        val validL = incoming.left?.takeIf { it in 0..100 }
+        val validR = incoming.right?.takeIf { it in 0..100 }
+        val validC = incoming.case?.takeIf { it in 0..100 }
+        val validS = incoming.single?.takeIf { it in 0..100 }
+
         val merged = if (prev != null && prev.deviceName.equals(incoming.deviceName, ignoreCase = true)) {
+            // Lock/retain valid values: never overwrite a valid 0..100 value with null
             BatteryState(
                 deviceName = incoming.deviceName,
-                left = incoming.left ?: prev.left,
-                right = incoming.right ?: prev.right,
-                case = incoming.case ?: prev.case,
-                single = incoming.single ?: prev.single,
+                left = validL ?: prev.left,
+                right = validR ?: prev.right,
+                case = validC ?: prev.case,
+                single = validS ?: prev.single,
                 forceDetailedLayout = prev.forceDetailedLayout || incoming.forceDetailedLayout || incoming.hasDetailedLevels,
                 isFromFastPair = prev.isFromFastPair || incoming.isFromFastPair,
                 timestamp = System.currentTimeMillis()
             )
         } else {
-            incoming
+            incoming.copy(left = validL, right = validR, case = validC, single = validS)
         }
         _batteryFlow.value = merged
         Log.d(

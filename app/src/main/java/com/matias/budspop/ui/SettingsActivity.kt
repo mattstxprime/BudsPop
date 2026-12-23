@@ -84,6 +84,7 @@ import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.CardMediaMode
+import com.matias.budspop.data.DismissMode
 import com.matias.budspop.data.GlowStyle
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
@@ -455,23 +456,57 @@ private fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Duración en pantalla", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "Comportamiento de cierre",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    DismissMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = DismissMode.entries.size
+                            ),
+                            onClick = { onConfigChange(config.copy(dismissMode = mode)) },
+                            selected = config.dismissMode == mode
+                        ) {
+                            Text(
+                                text = if (mode == DismissMode.AUTO_TIMER) "Temporizador" else "Al interactuar",
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (config.dismissMode == DismissMode.AUTO_TIMER) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Duración tras mostrar datos", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            String.format("%.1fs", config.displayDurationMs / 1000f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Slider(
+                        value = config.displayDurationMs.toFloat(),
+                        onValueChange = { onConfigChange(config.copy(displayDurationMs = it.toLong())) },
+                        valueRange = 2000f..10000f
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        String.format("%.1fs", config.displayDurationMs / 1000f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                        text = "La tarjeta permanecerá abierta hasta que toques la pantalla o deslices hacia abajo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Slider(
-                    value = config.displayDurationMs.toFloat(),
-                    onValueChange = { onConfigChange(config.copy(displayDurationMs = it.toLong())) },
-                    valueRange = 2000f..10000f
-                )
             }
 
             // Paired Bluetooth Devices
