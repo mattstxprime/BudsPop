@@ -22,6 +22,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,11 +42,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,25 +64,32 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
+import com.matias.budspop.data.CardMediaMode
+import com.matias.budspop.data.GlowStyle
 import com.matias.budspop.data.ThemeMode
-import com.matias.budspop.data.VisualMode
 import com.matias.budspop.overlay.OverlayController
+import com.matias.budspop.overlay.cinematicCardMesh
 import com.matias.budspop.service.BudsNotificationListenerService
+import kotlinx.coroutines.isActive
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -111,6 +120,7 @@ class SettingsActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 SettingsScreen(
                     config = config,
+                    isDark = isDark,
                     onConfigChange = { updated ->
                         config = updated
                         prefs.save(updated)
@@ -121,10 +131,11 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
     config: BudsConfig,
+    isDark: Boolean,
     onConfigChange: (BudsConfig) -> Unit
 ) {
     val context = LocalContext.current
@@ -140,16 +151,17 @@ private fun SettingsScreen(
         hasBtPerm = checkBtPermission(context)
     }
 
-    val anyFilePicker = rememberLauncherForActivityResult(
+    val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val imported = prefs.importAnyAsset(uri)
+            val imported = prefs.importMediaAsset(uri)
             if (imported != null) {
                 val (mode, path) = imported
                 val updated = when (mode) {
-                    VisualMode.VIDEO -> config.copy(visualMode = mode, customVideoPath = path)
-                    VisualMode.IMAGE -> config.copy(visualMode = mode, customImagePath = path)
+                    CardMediaMode.VIDEO -> config.copy(mediaMode = mode, customVideoPath = path)
+                    CardMediaMode.IMAGE -> config.copy(mediaMode = mode, customImagePath = path)
+                    CardMediaMode.CINEMATIC_SHADER -> config.copy(mediaMode = mode)
                 }
                 onConfigChange(updated)
             }
@@ -163,6 +175,15 @@ private fun SettingsScreen(
     }
 
     val pairedDevices = remember(hasBtPerm) { loadPairedDevices(context) }
+
+    // Live clock for mini preview card
+    var previewTime by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (isActive) {
+            withFrameNanos { now -> previewTime = (now - start) / 1_000_000_000f }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface
@@ -182,10 +203,100 @@ private fun SettingsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Pop-up nativo para tus auriculares Bluetooth",
+                    text = "Pop-up ColorOS e iluminación perimetral",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            // Live Mini Preview Card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .cinematicCardMesh(
+                        style = config.glowStyle,
+                        isDark = isDark,
+                        timeProvider = { previewTime }
+                    )
+                    .clickable {
+                        if (Settings.canDrawOverlays(context)) {
+                            OverlayController.show(
+                                context = context,
+                                batteryState = BatteryState(
+                                    deviceName = config.targetDeviceName,
+                                    left = 96,
+                                    right = 94,
+                                    case = 82,
+                                    forceDetailedLayout = true,
+                                    isFromFastPair = true
+                                ),
+                                force = true,
+                                overrideConfig = config
+                            )
+                        }
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                1.0f to if (isDark) Color(0xBA0B0D12) else Color(0xBAF4F6FA)
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = config.targetDeviceName,
+                                color = if (isDark) Color.White else Color(0xFF0F172A),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Vista previa • ${config.glowStyle.label}",
+                                color = if (isDark) Color(0xFFD4D4D8) else Color(0xFF475569),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Probar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Izq. 96%  •  Der. 94%  •  Estuche 82%",
+                        color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
             Button(
@@ -202,9 +313,9 @@ private fun SettingsScreen(
                             context = context,
                             batteryState = BatteryState(
                                 deviceName = config.targetDeviceName,
-                                left = 94,
-                                right = 91,
-                                case = 78,
+                                left = 96,
+                                right = 94,
+                                case = 82,
                                 forceDetailedLayout = true,
                                 isFromFastPair = true
                             ),
@@ -220,11 +331,87 @@ private fun SettingsScreen(
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Probar Tarjeta (Preview)", fontWeight = FontWeight.SemiBold)
+                Text("Probar Overlay en Pantalla Completa", fontWeight = FontWeight.SemiBold)
             }
 
-            // Appearance & Glassmorphism
-            CleanSection(title = "Apariencia y Glassmorphism") {
+            // Video / Image Background Slot
+            CleanSection(title = "Fondo de la Tarjeta (Estilo ColorOS)") {
+                val activePath = when (config.mediaMode) {
+                    CardMediaMode.VIDEO -> config.customVideoPath
+                    CardMediaMode.IMAGE -> config.customImagePath
+                    CardMediaMode.CINEMATIC_SHADER -> null
+                }
+
+                FilledTonalButton(
+                    onClick = { mediaPicker.launch(arrayOf("video/*", "image/*")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Elegir Video de Fondo (.mp4 / .webm) o Imagen")
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activePath?.let { File(it).name } ?: "Shader Cinematográfico Integrado",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = config.mediaMode.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (activePath != null) {
+                        IconButton(onClick = {
+                            onConfigChange(
+                                config.copy(
+                                    mediaMode = CardMediaMode.CINEMATIC_SHADER,
+                                    customVideoPath = null,
+                                    customImagePath = null
+                                )
+                            )
+                        }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Restablecer")
+                        }
+                    }
+                }
+            }
+
+            // Edge Glow Style & Theme
+            CleanSection(title = "Iluminación y Apariencia") {
+                Text(
+                    text = "Estilo de iluminación perimetral",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlowStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = config.glowStyle == style,
+                            onClick = { onConfigChange(config.copy(glowStyle = style)) },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = "Tema",
                     style = MaterialTheme.typography.labelLarge,
@@ -252,7 +439,7 @@ private fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Densidad del cristal", style = MaterialTheme.typography.bodyMedium)
+                    Text("Opacidad del overlay", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${(config.cardOpacity * 100).roundToInt()}%",
                         style = MaterialTheme.typography.bodyMedium,
@@ -263,7 +450,7 @@ private fun SettingsScreen(
                 Slider(
                     value = config.cardOpacity,
                     onValueChange = { onConfigChange(config.copy(cardOpacity = it)) },
-                    valueRange = 0.40f..1.35f
+                    valueRange = 0.45f..1.0f
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -272,27 +459,7 @@ private fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Difuminado de fondo (Blur)", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "${config.blurRadiusDp.roundToInt()} dp",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Slider(
-                    value = config.blurRadiusDp,
-                    onValueChange = { onConfigChange(config.copy(blurRadiusDp = it)) },
-                    valueRange = 0f..50f
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Duración del pop-up", style = MaterialTheme.typography.bodyMedium)
+                    Text("Duración en pantalla", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         String.format("%.1fs", config.displayDurationMs / 1000f),
                         style = MaterialTheme.typography.bodyMedium,
@@ -305,95 +472,12 @@ private fun SettingsScreen(
                     onValueChange = { onConfigChange(config.copy(displayDurationMs = it.toLong())) },
                     valueRange = 2000f..10000f
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Colores dinámicos (Material You)", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = config.useDynamicColor,
-                        onCheckedChange = { onConfigChange(config.copy(useDynamicColor = it)) }
-                    )
-                }
-
-                if (!config.useDynamicColor) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val swatches = listOf(0xFF5EEAD4L, 0xFF60A5FAL, 0xFFA78BFAL, 0xFFF472B6L, 0xFFFBBF24L)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        swatches.forEach { argb ->
-                            val selected = config.accentColorArgb == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(if (selected) 36.dp else 32.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .clickable { onConfigChange(config.copy(accentColorArgb = argb)) }
-                            )
-                        }
-                    }
-                }
             }
 
-            // Visual Asset Importer
-            CleanSection(title = "Contenido Visual") {
-                val activePath = when (config.visualMode) {
-                    VisualMode.VIDEO -> config.customVideoPath
-                    VisualMode.IMAGE -> config.customImagePath
-                }
-
-                FilledTonalButton(
-                    onClick = { anyFilePicker.launch(arrayOf("image/*", "video/*")) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Importar Imagen o Video Loop")
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (activePath != null) File(activePath).name else "Redmi Buds 6 Play (Oficial)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = config.visualMode.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (activePath != null) {
-                        IconButton(onClick = {
-                            onConfigChange(
-                                config.copy(
-                                    visualMode = VisualMode.IMAGE,
-                                    customImagePath = null,
-                                    customVideoPath = null
-                                )
-                            )
-                        }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Restablecer")
-                        }
-                    }
-                }
-            }
-
-            // Paired Bluetooth Devices with individual toggles
+            // Paired Bluetooth Devices
             CleanSection(title = "Dispositivos Bluetooth") {
                 Text(
-                    text = "Solo los auriculares activados disparan el pop-up. Los altavoces y autos se ignoran automáticamente.",
+                    text = "Solo los auriculares permitidos disparan el pop-up. Los altavoces y autos se ignoran automáticamente.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

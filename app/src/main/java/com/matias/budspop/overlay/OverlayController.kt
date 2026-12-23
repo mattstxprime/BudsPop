@@ -2,6 +2,7 @@ package com.matias.budspop.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -38,7 +39,6 @@ object OverlayController {
         if (windowManager == null) {
             windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         }
-        ImageAssetCache.prewarm(appContext)
     }
 
     fun show(
@@ -55,7 +55,6 @@ object OverlayController {
 
         mainHandler.post {
             val now = System.currentTimeMillis()
-            // If overlay is already visible, merge & update battery state reactively without recreating window
             if (overlayView != null) {
                 val prev = currentBatteryState
                 currentBatteryState = if (prev != null && !batteryState.hasDetailedLevels && prev.forceDetailedLayout) {
@@ -87,7 +86,7 @@ object OverlayController {
                 setViewTreeSavedStateRegistryOwner(owner)
                 setContent {
                     val state = currentBatteryState ?: return@setContent
-                    BudsPopupOverlay(
+                    ColorOsOverlayRoot(
                         batteryState = state,
                         config = config,
                         onDismiss = { dismiss() }
@@ -104,7 +103,8 @@ object OverlayController {
 
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
 
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -113,14 +113,22 @@ object OverlayController {
                 flags,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.CENTER
                 dimAmount = 0f
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = 0
+                }
             }
 
             runCatching {
                 wm.addView(container, params)
                 overlayView = container
-                Log.d(TAG, "Overlay shown for ${batteryState.deviceName}")
+                Log.d(TAG, "Edge-to-edge overlay shown for ${batteryState.deviceName}")
             }.onFailure { err ->
                 Log.e(TAG, "Failed to add overlay view", err)
                 owner.onDestroy()

@@ -8,9 +8,17 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BluetoothClassFilter
 import java.io.File
 
-enum class VisualMode(val label: String) {
-    IMAGE("Imagen (.png / .webp / .gif)"),
-    VIDEO("Video Loop (.mp4 / .webm)")
+enum class CardMediaMode(val label: String) {
+    CINEMATIC_SHADER("Fondo Cinematográfico (Por defecto)"),
+    VIDEO("Video Loop (.mp4 / .webm)"),
+    IMAGE("Imagen (.png / .webp / .gif)")
+}
+
+enum class GlowStyle(val label: String) {
+    IRIDESCENT("Iridiscente"),
+    AURORA("Aurora Cian"),
+    NEON_ROSE("Neón Rosa"),
+    SUNSET("Atardecer")
 }
 
 enum class ThemeMode(val label: String) {
@@ -22,15 +30,14 @@ enum class ThemeMode(val label: String) {
 data class BudsConfig(
     val targetDeviceName: String = DEFAULT_DEVICE_NAME,
     val matchAnyAudioDevice: Boolean = true,
-    val visualMode: VisualMode = VisualMode.IMAGE,
+    val mediaMode: CardMediaMode = CardMediaMode.CINEMATIC_SHADER,
+    val glowStyle: GlowStyle = GlowStyle.IRIDESCENT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val customVideoPath: String? = null,
     val customImagePath: String? = null,
-    val blurRadiusDp: Float = 32f,
-    val cardOpacity: Float = 1.0f,
+    val cardOpacity: Float = 0.88f,
     val useDynamicColor: Boolean = true,
-    val accentColorArgb: Long = 0xFF5EEAD4L,
-    val displayDurationMs: Long = 4000L,
+    val displayDurationMs: Long = 4500L,
     val allowedDevices: Set<String> = emptySet(),
     val blockedDevices: Set<String> = emptySet()
 ) {
@@ -44,8 +51,10 @@ class BudsPrefs(context: Context) {
     private val prefs = appContext.getSharedPreferences("budspop_prefs", Context.MODE_PRIVATE)
 
     fun load(): BudsConfig {
-        val modeName = prefs.getString(KEY_VISUAL_MODE, VisualMode.IMAGE.name)
-        val mode = runCatching { VisualMode.valueOf(modeName ?: "") }.getOrDefault(VisualMode.IMAGE)
+        val mediaName = prefs.getString(KEY_MEDIA_MODE, CardMediaMode.CINEMATIC_SHADER.name)
+        val media = runCatching { CardMediaMode.valueOf(mediaName ?: "") }.getOrDefault(CardMediaMode.CINEMATIC_SHADER)
+        val glowName = prefs.getString(KEY_GLOW_STYLE, GlowStyle.IRIDESCENT.name)
+        val glow = runCatching { GlowStyle.valueOf(glowName ?: "") }.getOrDefault(GlowStyle.IRIDESCENT)
         val themeName = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
         val theme = runCatching { ThemeMode.valueOf(themeName ?: "") }.getOrDefault(ThemeMode.SYSTEM)
 
@@ -53,15 +62,14 @@ class BudsPrefs(context: Context) {
             targetDeviceName = prefs.getString(KEY_TARGET_DEVICE, BudsConfig.DEFAULT_DEVICE_NAME)
                 ?: BudsConfig.DEFAULT_DEVICE_NAME,
             matchAnyAudioDevice = prefs.getBoolean(KEY_MATCH_ANY, true),
-            visualMode = mode,
+            mediaMode = media,
+            glowStyle = glow,
             themeMode = theme,
             customVideoPath = prefs.getString(KEY_CUSTOM_VIDEO, null)?.takeIf { File(it).exists() },
             customImagePath = prefs.getString(KEY_CUSTOM_IMAGE, null)?.takeIf { File(it).exists() },
-            blurRadiusDp = prefs.getFloat(KEY_BLUR_RADIUS, 32f).coerceIn(0f, 50f),
-            cardOpacity = prefs.getFloat(KEY_CARD_OPACITY, 1.0f).coerceIn(0.40f, 1.35f),
+            cardOpacity = prefs.getFloat(KEY_CARD_OPACITY, 0.88f).coerceIn(0.45f, 1.0f),
             useDynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
-            accentColorArgb = prefs.getLong(KEY_ACCENT_COLOR, 0xFF5EEAD4L),
-            displayDurationMs = prefs.getLong(KEY_DURATION_MS, 4000L).coerceIn(2000L, 10000L),
+            displayDurationMs = prefs.getLong(KEY_DURATION_MS, 4500L).coerceIn(2000L, 10000L),
             allowedDevices = prefs.getStringSet(KEY_ALLOWED_DEVICES, emptySet()) ?: emptySet(),
             blockedDevices = prefs.getStringSet(KEY_BLOCKED_DEVICES, emptySet()) ?: emptySet()
         )
@@ -71,14 +79,13 @@ class BudsPrefs(context: Context) {
         prefs.edit()
             .putString(KEY_TARGET_DEVICE, config.targetDeviceName.trim().ifEmpty { BudsConfig.DEFAULT_DEVICE_NAME })
             .putBoolean(KEY_MATCH_ANY, config.matchAnyAudioDevice)
-            .putString(KEY_VISUAL_MODE, config.visualMode.name)
+            .putString(KEY_MEDIA_MODE, config.mediaMode.name)
+            .putString(KEY_GLOW_STYLE, config.glowStyle.name)
             .putString(KEY_THEME_MODE, config.themeMode.name)
             .putString(KEY_CUSTOM_VIDEO, config.customVideoPath)
             .putString(KEY_CUSTOM_IMAGE, config.customImagePath)
-            .putFloat(KEY_BLUR_RADIUS, config.blurRadiusDp)
             .putFloat(KEY_CARD_OPACITY, config.cardOpacity)
             .putBoolean(KEY_DYNAMIC_COLOR, config.useDynamicColor)
-            .putLong(KEY_ACCENT_COLOR, config.accentColorArgb)
             .putLong(KEY_DURATION_MS, config.displayDurationMs)
             .putStringSet(KEY_ALLOWED_DEVICES, config.allowedDevices)
             .putStringSet(KEY_BLOCKED_DEVICES, config.blockedDevices)
@@ -135,29 +142,21 @@ class BudsPrefs(context: Context) {
     private fun normalizeKey(key: String): String =
         key.trim().lowercase().replace(Regex("[^a-z0-9]"), "_")
 
-    fun importAnyAsset(uri: Uri): Pair<VisualMode, String>? {
-        val ext = queryExtension(uri) ?: "png"
+    fun importMediaAsset(uri: Uri): Pair<CardMediaMode, String>? {
+        val ext = queryExtension(uri) ?: "mp4"
         val mode = when (ext) {
-            "mp4", "webm", "mkv", "mov" -> VisualMode.VIDEO
-            else -> VisualMode.IMAGE
+            "mp4", "webm", "mkv", "mov" -> CardMediaMode.VIDEO
+            else -> CardMediaMode.IMAGE
         }
-        val path = importCustomAsset(uri, mode, ext) ?: return null
-        return mode to path
-    }
-
-    fun importCustomAsset(uri: Uri, mode: VisualMode, forcedExt: String? = null): String? {
         val dir = File(appContext.filesDir, "custom_assets").apply { mkdirs() }
-        val ext = forcedExt ?: queryExtension(uri) ?: when (mode) {
-            VisualMode.VIDEO -> "mp4"
-            VisualMode.IMAGE -> "png"
-        }
-        val dest = File(dir, "custom_${mode.name.lowercase()}.$ext")
-        return runCatching {
+        val dest = File(dir, "card_bg_${mode.name.lowercase()}.$ext")
+        val saved = runCatching {
             appContext.contentResolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
             }
             dest.absolutePath
-        }.getOrNull()
+        }.getOrNull() ?: return null
+        return mode to saved
     }
 
     private fun queryExtension(uri: Uri): String? {
@@ -171,14 +170,13 @@ class BudsPrefs(context: Context) {
     companion object {
         private const val KEY_TARGET_DEVICE = "target_device_name"
         private const val KEY_MATCH_ANY = "match_any_audio_device"
-        private const val KEY_VISUAL_MODE = "visual_mode"
+        private const val KEY_MEDIA_MODE = "media_mode"
+        private const val KEY_GLOW_STYLE = "glow_style"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_CUSTOM_VIDEO = "custom_video_path"
         private const val KEY_CUSTOM_IMAGE = "custom_image_path"
-        private const val KEY_BLUR_RADIUS = "blur_radius_dp"
         private const val KEY_CARD_OPACITY = "card_opacity"
         private const val KEY_DYNAMIC_COLOR = "use_dynamic_color"
-        private const val KEY_ACCENT_COLOR = "accent_color_argb"
         private const val KEY_DURATION_MS = "display_duration_ms"
         private const val KEY_ALLOWED_DEVICES = "allowed_devices"
         private const val KEY_BLOCKED_DEVICES = "blocked_devices"
