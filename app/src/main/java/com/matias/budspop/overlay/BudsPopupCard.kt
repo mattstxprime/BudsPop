@@ -1,17 +1,21 @@
 package com.matias.budspop.overlay
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -38,19 +42,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +70,53 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.ThemeMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val APPLE_GLOW_AGSL = """
+uniform float2 iResolution;
+uniform float iTime;
+uniform float iProgress;
+
+float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+half4 main(float2 fragCoord) {
+    if (iProgress <= 0.001) return half4(0.0);
+
+    float2 center = iResolution * 0.5;
+    float2 p = fragCoord - center;
+    float cornerR = min(iResolution.x, iResolution.y) * 0.095;
+    float dist = -sdRoundedBox(p, center, cornerR);
+
+    float bandWidth = max(48.0, min(iResolution.x, iResolution.y) * 0.14);
+    float edgeMask = exp(-max(dist, 0.0) / (bandWidth * 0.28));
+    float innerMist = exp(-max(dist, 0.0) / (bandWidth * 0.85)) * 0.26;
+    float intensity = clamp(edgeMask + innerMist, 0.0, 1.0);
+
+    float angle = atan(p.y, p.x);
+    float wave = sin(angle * 3.0 + iTime * 2.1) * 0.5 + 0.5;
+    float wave2 = cos(angle * 2.0 - iTime * 1.55) * 0.5 + 0.5;
+
+    half3 cPink   = half3(1.00, 0.22, 0.58);
+    half3 cViolet = half3(0.62, 0.30, 0.96);
+    half3 cBlue   = half3(0.22, 0.54, 1.00);
+    half3 cCyan   = half3(0.05, 0.90, 0.85);
+    half3 cWarm   = half3(1.00, 0.52, 0.32);
+
+    half3 colA = mix(cBlue, cViolet, half(wave));
+    half3 colB = mix(cPink, cWarm, half(wave2));
+    half3 glowCol = mix(colA, colB, half(0.5 + 0.5 * sin(angle - iTime * 1.2)));
+    glowCol = mix(glowCol, cCyan, half(0.22 * wave * (1.0 - wave2)));
+
+    float pulse = 0.88 + 0.12 * sin(iTime * 3.2);
+    float alpha = intensity * iProgress * 0.85 * pulse;
+
+    return half4(glowCol * alpha, alpha);
+}
+"""
 
 @Composable
 fun BudsPopupOverlay(
@@ -69,6 +126,7 @@ fun BudsPopupOverlay(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val systemDark = isSystemInDarkTheme()
     val isDark = when (config.themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -88,34 +146,52 @@ fun BudsPopupOverlay(
         Color(config.accentColorArgb)
     }
 
-    // 120 FPS GPU-only bouncy spring animation (zero recomposition per frame)
+    // Single synchronized Animatable(0f) driving both edge glow & card expansion on the exact same frame
     val enterProgress = remember { Animatable(0f) }
+    var shaderTime by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
 
     fun triggerDismiss() {
+        if (isDismissing) return
+        isDismissing = true
         scope.launch {
-            enterProgress.animateTo(0f, tween(180))
+            enterProgress.animateTo(0f, tween(210))
             onDismiss()
         }
     }
 
+    // Sync start on first attached frame (Choreographer / withFrameNanos) + GPU shader clock
     LaunchedEffect(Unit) {
-        enterProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
+        withFrameNanos { }
+        launch {
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.62f,
+                    stiffness = 320f
+                )
             )
-        )
+        }
+        val startNanos = withFrameNanos { it }
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                shaderTime = (frameNanos - startNanos) / 1_000_000_000f
+            }
+        }
     }
 
     LaunchedEffect(batteryState.timestamp, config.displayDurationMs) {
         delay(config.displayDurationMs)
-        enterProgress.animateTo(0f, tween(180))
-        onDismiss()
+        if (!isDismissing) {
+            isDismissing = true
+            enterProgress.animateTo(0f, tween(210))
+            onDismiss()
+        }
     }
 
-    // Layered gradient opacity (no flat opacity, no hard borders)
+    val pushPx = with(density) { 40.dp.toPx() }
+
     val opacityScale = config.cardOpacity.coerceIn(0.40f, 1.35f)
     val cardBgBrush = if (isDark) {
         Brush.verticalGradient(
@@ -138,26 +214,41 @@ fun BudsPopupOverlay(
     val cardShape = RoundedCornerShape(30.dp)
 
     MaterialTheme(colorScheme = colorScheme) {
+        // Full-screen synchronized container: Apple Intelligence edge glow + tap-outside dismiss
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { triggerDismiss() }
+                .appleIntelligenceEdgeGlow(
+                    progressProvider = { enterProgress.value.coerceIn(0f, 1f) },
+                    timeProvider = { shaderTime }
+                ),
             contentAlignment = Alignment.BottomCenter
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
                     .graphicsLayer {
                         val p = enterProgress.value
-                        translationY = (1f - p) * 280f + dragOffsetY
-                        val scale = 0.92f + (0.08f * p)
+                        val clamped = p.coerceAtLeast(0f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        val scale = 0.12f + 0.88f * clamped
                         scaleX = scale
                         scaleY = scale
-                        alpha = p.coerceIn(0f, 1f)
+                        translationY = (1f - p) * pushPx + dragOffsetY
+                        alpha = (clamped / 0.25f).coerceIn(0f, 1f)
                     }
                     .clip(cardShape)
                     .background(cardBgBrush)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { /* Consume clicks inside the card */ }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -173,7 +264,7 @@ fun BudsPopupOverlay(
                         )
                     }
             ) {
-                // Subtle top specular highlight (depth without hard borders)
+                // Subtle top specular highlight
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -191,7 +282,6 @@ fun BudsPopupOverlay(
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top header: Device Name + Status + Close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -239,7 +329,6 @@ fun BudsPopupOverlay(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Central Earbuds Visual with soft ambient glow (alpha = 0.25f)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -269,7 +358,6 @@ fun BudsPopupOverlay(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // 3 Translucent Capsules (L / R / Estuche) or Single Bar
                     BatteryRowSection(
                         batteryState = batteryState,
                         accent = accent,
@@ -278,6 +366,44 @@ fun BudsPopupOverlay(
                         secondaryText = secondaryText
                     )
                 }
+            }
+        }
+    }
+}
+
+private fun Modifier.appleIntelligenceEdgeGlow(
+    progressProvider: () -> Float,
+    timeProvider: () -> Float
+): Modifier = this.drawWithCache {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = RuntimeShader(APPLE_GLOW_AGSL)
+        val brush = ShaderBrush(shader)
+        onDrawBehind {
+            val p = progressProvider()
+            if (p > 0.001f) {
+                shader.setFloatUniform("iResolution", size.width, size.height)
+                shader.setFloatUniform("iTime", timeProvider())
+                shader.setFloatUniform("iProgress", p)
+                drawRect(brush = brush)
+            }
+        }
+    } else {
+        val sweepColors = listOf(
+            Color(0xFF3A86FF),
+            Color(0xFF9D4EDD),
+            Color(0xFFFF2E93),
+            Color(0xFFFF7B54),
+            Color(0xFF00F5D4),
+            Color(0xFF3A86FF)
+        )
+        onDrawBehind {
+            val p = progressProvider()
+            if (p > 0.001f) {
+                drawRect(
+                    brush = Brush.sweepGradient(sweepColors),
+                    alpha = 0.55f * p,
+                    style = Stroke(width = 18.dp.toPx())
+                )
             }
         }
     }

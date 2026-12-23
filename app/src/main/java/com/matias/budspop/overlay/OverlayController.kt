@@ -2,13 +2,11 @@ package com.matias.budspop.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -23,7 +21,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
-import kotlin.math.roundToInt
 
 object OverlayController {
     private const val TAG = "BudsPopOverlay"
@@ -98,15 +95,7 @@ object OverlayController {
                 }
             }
 
-            val container = object : FrameLayout(appContext) {
-                override fun onTouchEvent(event: MotionEvent): Boolean {
-                    if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                        dismiss()
-                        return true
-                    }
-                    return super.onTouchEvent(event)
-                }
-            }.apply {
+            val container = FrameLayout(appContext).apply {
                 setViewTreeLifecycleOwner(owner)
                 setViewTreeViewModelStoreOwner(owner)
                 setViewTreeSavedStateRegistryOwner(owner)
@@ -114,23 +103,18 @@ object OverlayController {
             }
 
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 flags,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 dimAmount = 0f
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val blurPx = (config.blurRadiusDp * appContext.resources.displayMetrics.density).roundToInt()
-                    blurBehindRadius = blurPx.coerceIn(0, 150)
-                }
             }
 
             runCatching {
