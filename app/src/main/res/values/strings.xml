@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">BudsPop</string>
+    <string name="notification_listener_label">BudsPop Fast Pair Bridge</string>
+</resources>
