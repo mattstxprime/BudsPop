@@ -6,6 +6,15 @@ import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 data class BatteryState(
@@ -20,6 +29,111 @@ data class BatteryState(
 ) {
     val hasDetailedLevels: Boolean
         get() = left != null || right != null || case != null
+
+    val hasAnyLevel: Boolean
+        get() = hasDetailedLevels || single != null
+}
+
+/**
+ * Single source of truth for real-time battery state shared across
+ * BluetoothConnectionReceiver, BudsNotificationListenerService, and the Overlay UI.
+ */
+object BatteryStateRepository {
+    private const val TAG = "BudsPopBattery"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pollingJob: Job? = null
+
+    private val _batteryFlow = MutableStateFlow<BatteryState?>(null)
+    val batteryFlow: StateFlow<BatteryState?> = _batteryFlow.asStateFlow()
+
+    fun startSession(deviceName: String, forceDetailedLayout: Boolean = true) {
+        pollingJob?.cancel()
+        val initial = BatteryState(
+            deviceName = deviceName,
+            left = null,
+            right = null,
+            case = null,
+            single = null,
+            forceDetailedLayout = forceDetailedLayout,
+            isFromFastPair = false
+        )
+        _batteryFlow.value = initial
+        Log.d(TAG, "Session started for '$deviceName' (all levels null, waiting for real data)")
+    }
+
+    fun startMetadataPolling(device: BluetoothDevice, deviceName: String) {
+        pollingJob?.cancel()
+        pollingJob = scope.launch {
+            // Poll every 250ms for up to 2.5s (10 iterations) while BT profiles & metadata settle
+            repeat(10) { attempt ->
+                val detailed = BluetoothBatteryReader.readDetailedMetadata(device, deviceName)
+                if (detailed != null && detailed.hasDetailedLevels) {
+                    mergeAndEmit(detailed, source = "getMetadata(attempt=$attempt)")
+                } else {
+                    val single = BluetoothBatteryReader.readLevel(device)
+                    if (single != null) {
+                        val current = _batteryFlow.value
+                        if (current == null || !current.hasDetailedLevels) {
+                            mergeAndEmit(
+                                BatteryState(
+                                    deviceName = deviceName,
+                                    single = single,
+                                    forceDetailedLayout = current?.forceDetailedLayout ?: false
+                                ),
+                                source = "getBatteryLevel(attempt=$attempt)"
+                            )
+                        }
+                    }
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    fun updateFromFastPair(state: BatteryState) {
+        mergeAndEmit(state, source = "FastPairNotification")
+    }
+
+    fun updateSingleLevel(deviceName: String, level: Int) {
+        if (level !in 0..100) return
+        val current = _batteryFlow.value ?: return
+        if (current.hasDetailedLevels) return
+        mergeAndEmit(
+            current.copy(deviceName = deviceName, single = level, timestamp = System.currentTimeMillis()),
+            source = "BATTERY_LEVEL_CHANGED"
+        )
+    }
+
+    fun clearSession() {
+        pollingJob?.cancel()
+        pollingJob = null
+        _batteryFlow.value = null
+    }
+
+    @Synchronized
+    private fun mergeAndEmit(incoming: BatteryState, source: String) {
+        val prev = _batteryFlow.value
+        val merged = if (prev != null && prev.deviceName.equals(incoming.deviceName, ignoreCase = true)) {
+            BatteryState(
+                deviceName = incoming.deviceName,
+                left = incoming.left ?: prev.left,
+                right = incoming.right ?: prev.right,
+                case = incoming.case ?: prev.case,
+                single = incoming.single ?: prev.single,
+                forceDetailedLayout = prev.forceDetailedLayout || incoming.forceDetailedLayout || incoming.hasDetailedLevels,
+                isFromFastPair = prev.isFromFastPair || incoming.isFromFastPair,
+                timestamp = System.currentTimeMillis()
+            )
+        } else {
+            incoming
+        }
+        _batteryFlow.value = merged
+        Log.d(
+            TAG,
+            "StateFlow emit [$source]: name='${merged.deviceName}' L=${merged.left} R=${merged.right} Case=${merged.case} Single=${merged.single}"
+        )
+    }
 }
 
 object BluetoothClassFilter {

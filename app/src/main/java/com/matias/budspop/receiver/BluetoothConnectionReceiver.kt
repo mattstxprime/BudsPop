@@ -11,8 +11,8 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.battery.BluetoothBatteryCache
-import com.matias.budspop.battery.BluetoothBatteryReader
 import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.ThemeMode
@@ -42,21 +42,27 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 if (parsedTheme != null) baseConfig.copy(themeMode = parsedTheme) else baseConfig
             } else baseConfig
 
-            val left = intent.getIntExtra("left", 92).takeIf { it in 0..100 }
-            val right = intent.getIntExtra("right", 88).takeIf { it in 0..100 }
-            val caseLevel = intent.getIntExtra("case", 74).takeIf { it in 0..100 }
+            val left = intent.getIntExtra("left", -1).takeIf { it in 0..100 }
+            val right = intent.getIntExtra("right", -1).takeIf { it in 0..100 }
+            val caseLevel = intent.getIntExtra("case", -1).takeIf { it in 0..100 }
             val single = intent.getIntExtra("single", -1).takeIf { it in 0..100 }
+
+            val testState = BatteryState(
+                deviceName = deviceName,
+                left = left,
+                right = right,
+                case = caseLevel,
+                single = single,
+                forceDetailedLayout = left != null || right != null || caseLevel != null,
+                isFromFastPair = true
+            )
+            BatteryStateRepository.startSession(deviceName, forceDetailedLayout = testState.forceDetailedLayout)
+            if (testState.hasAnyLevel) {
+                BatteryStateRepository.updateFromFastPair(testState)
+            }
             OverlayController.show(
                 context = context,
-                batteryState = BatteryState(
-                    deviceName = deviceName,
-                    left = left,
-                    right = right,
-                    case = caseLevel,
-                    single = single,
-                    forceDetailedLayout = left != null || right != null || caseLevel != null,
-                    isFromFastPair = true
-                ),
+                batteryState = testState,
                 force = true,
                 overrideConfig = overrideConfig
             )
@@ -74,6 +80,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             val level = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
             if (level in 0..100) {
                 BluetoothBatteryCache.put(device.address, level)
+                BatteryStateRepository.updateSingleLevel(deviceName, level)
             }
             return
         }
@@ -101,22 +108,18 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             return
         }
 
-        val cacheKey = device.address ?: deviceName
-        val metadataState = BluetoothBatteryReader.readDetailedMetadata(device, deviceName)
-        val state = if (metadataState != null) {
-            prefs.saveDetailedBattery(cacheKey, metadataState.left, metadataState.right, metadataState.case)
-            metadataState
-        } else {
-            prefs.getCachedDetailedBattery(cacheKey, deviceName)
-                ?: BatteryState(
-                    deviceName = deviceName,
-                    single = BluetoothBatteryReader.readLevel(device),
-                    forceDetailedLayout = false,
-                    isFromFastPair = false
-                )
-        }
+        // Start a clean session with null battery levels (no fake 100% or stale values),
+        // open the overlay immediately, and poll real metadata in background.
+        BatteryStateRepository.startSession(deviceName, forceDetailedLayout = true)
+        BatteryStateRepository.startMetadataPolling(device, deviceName)
 
-        OverlayController.show(context = context, batteryState = state)
+        OverlayController.show(
+            context = context,
+            batteryState = BatteryState(
+                deviceName = deviceName,
+                forceDetailedLayout = true
+            )
+        )
     }
 
     private fun extractDevice(intent: Intent): BluetoothDevice? {

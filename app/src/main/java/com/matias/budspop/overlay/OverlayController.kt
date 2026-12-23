@@ -20,6 +20,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
 
@@ -149,6 +150,7 @@ object OverlayController {
             lifecycleOwner?.onDestroy()
             lifecycleOwner = null
             currentBatteryState = null
+            BatteryStateRepository.clearSession()
             Log.d(TAG, "Overlay dismissed")
         }
     }

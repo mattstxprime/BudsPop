@@ -5,10 +5,15 @@ import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -43,6 +48,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +83,7 @@ import coil.compose.AsyncImage
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.matias.budspop.battery.BatteryState
+import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.CardMediaMode
 import com.matias.budspop.data.ThemeMode
@@ -109,12 +116,17 @@ fun ColorOsOverlayRoot(
 
     val accent = colorScheme.primary
 
+    // Observe unified live StateFlow so real L/R/Case updates appear in real time
+    val liveState by BatteryStateRepository.batteryFlow.collectAsState()
+    val effectiveBattery = liveState ?: batteryState
+
     // Synchronized reveal clocks starting on the exact same frame
     val enterProgress = remember { Animatable(0f) }
     val shaderProgress = remember { Animatable(0f) }
     var shaderTime by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
+    var minDelayElapsed by remember { mutableStateOf(false) }
 
     fun triggerDismiss() {
         if (isDismissing) return
@@ -143,6 +155,11 @@ fun ColorOsOverlayRoot(
                 )
             )
         }
+        launch {
+            // Oppo-style intentional reveal delay while real battery data settles
+            delay(800L)
+            minDelayElapsed = true
+        }
         val startNanos = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { frameNanos ->
@@ -151,8 +168,9 @@ fun ColorOsOverlayRoot(
         }
     }
 
-    LaunchedEffect(batteryState.timestamp, config.displayDurationMs) {
-        delay(config.displayDurationMs)
+    LaunchedEffect(config.displayDurationMs) {
+        // Add +1s extra permanence so the delayed battery reveal is comfortably readable
+        delay(config.displayDurationMs + 1000L)
         if (!isDismissing) {
             isDismissing = true
             launch { shaderProgress.animateTo(0f, tween(240)) }
@@ -272,7 +290,7 @@ fun ColorOsOverlayRoot(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = batteryState.deviceName,
+                            text = effectiveBattery.deviceName,
                             color = primaryText,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -297,13 +315,18 @@ fun ColorOsOverlayRoot(
                         }
                     }
 
-                    BatteryRowSection(
-                        batteryState = batteryState,
-                        accent = accent,
-                        isDark = isDark,
-                        primaryText = primaryText,
-                        secondaryText = secondaryText
-                    )
+                    AnimatedVisibility(
+                        visible = minDelayElapsed && effectiveBattery.hasAnyLevel,
+                        enter = fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 3 },
+                        exit = fadeOut(tween(150))
+                    ) {
+                        BatteryRowSection(
+                            batteryState = effectiveBattery,
+                            accent = accent,
+                            primaryText = primaryText,
+                            secondaryText = secondaryText
+                        )
+                    }
                 }
             }
         }
@@ -431,7 +454,6 @@ private fun FullBleedVideoBackground(
 private fun BatteryRowSection(
     batteryState: BatteryState,
     accent: Color,
-    isDark: Boolean,
     primaryText: Color,
     secondaryText: Color
 ) {
@@ -473,6 +495,11 @@ private fun BatteryRowSection(
         }
     } else {
         val level = batteryState.single
+        val animatedSingle by animateFloatAsState(
+            targetValue = (level ?: 0) / 100f,
+            animationSpec = tween(350),
+            label = "singleBattery"
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -499,7 +526,7 @@ private fun BatteryRowSection(
             if (level != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LinearProgressIndicator(
-                        progress = { level / 100f },
+                        progress = { animatedSingle },
                         modifier = Modifier
                             .width(104.dp)
                             .height(4.dp)
@@ -539,6 +566,11 @@ private fun BatteryItem(
     modifier: Modifier = Modifier
 ) {
     val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.28f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (percent != null) percent / 100f else 0f,
+        animationSpec = tween(350),
+        label = "batteryBar_$label"
+    )
 
     Column(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -568,7 +600,7 @@ private fun BatteryItem(
         )
         Spacer(modifier = Modifier.height(6.dp))
         LinearProgressIndicator(
-            progress = { if (percent != null) percent / 100f else 0f },
+            progress = { animatedProgress },
             modifier = Modifier
                 .width(64.dp)
                 .height(3.5.dp)

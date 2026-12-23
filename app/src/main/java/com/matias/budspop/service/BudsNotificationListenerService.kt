@@ -10,6 +10,7 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.battery.FastPairNotificationParser
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.overlay.OverlayController
@@ -38,14 +39,11 @@ class BudsNotificationListenerService : NotificationListenerService() {
             matchAnyAudio = config.matchAnyAudioDevice
         ) ?: return
 
-        if (parsed.hasDetailedLevels) {
-            prefs.saveDetailedBattery(parsed.deviceName, parsed.left, parsed.right, parsed.case)
-        }
-
         Log.d(TAG, "Intercepted Fast Pair battery notification: $parsed")
         runCatching { cancelNotification(sbn.key) }
             .onFailure { Log.w(TAG, "Could not cancel notification ${sbn.key}", it) }
 
+        BatteryStateRepository.updateFromFastPair(parsed)
         OverlayController.show(this, parsed, force = true)
     }
 
