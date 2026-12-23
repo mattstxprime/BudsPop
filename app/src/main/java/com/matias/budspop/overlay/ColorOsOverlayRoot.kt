@@ -7,6 +7,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
@@ -148,6 +149,7 @@ fun ColorOsOverlayRoot(
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
+        Log.d("BudsPopTrigger", "Animation started for '${effectiveBattery.deviceName}'")
         launch {
             shaderProgress.animateTo(
                 targetValue = 1f,

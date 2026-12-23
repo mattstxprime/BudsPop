@@ -2,6 +2,7 @@ package com.matias.budspop.receiver
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
@@ -24,7 +25,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        Log.d(TAG, "Received action=$action")
+        Log.d(TRIGGER_TAG, "Event received: action=$action")
 
         if (action == ACTION_TEST_POPUP) {
             val prefs = BudsPrefs(context)
@@ -107,6 +108,9 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         val isConnectedEvent = when (action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> true
+            BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
+                intent.getIntExtra(BluetoothAdapter.EXTRA_CONNECTION_STATE, -1) == BluetoothAdapter.STATE_CONNECTED
+            }
             BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                 intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED
@@ -116,10 +120,9 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
         if (!isConnectedEvent) return
 
-        if (!prefs.isDeviceAllowed(device.address, deviceName, btClass)) {
-            Log.d(TAG, "Ignored device=$deviceName class=${BluetoothClassFilter.describe(btClass)}")
-            return
-        }
+        val allowed = prefs.isDeviceAllowed(device.address, deviceName, btClass)
+        Log.d(TRIGGER_TAG, "Bluetooth filter: device='$deviceName' class='${BluetoothClassFilter.describe(btClass)}' allowed=$allowed")
+        if (!allowed) return
 
         // Start a clean session with null battery levels (no fake 100% or stale values),
         // open the overlay immediately, and poll real metadata in background.
@@ -148,6 +151,7 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "BudsPopBtReceiver"
+        private const val TRIGGER_TAG = "BudsPopTrigger"
         const val ACTION_TEST_POPUP = "com.matias.budspop.ACTION_TEST_POPUP"
     }
 }

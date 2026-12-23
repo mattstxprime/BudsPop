@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -21,14 +22,15 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.matias.budspop.audio.AudioRouter
 import com.matias.budspop.battery.BatteryState
-import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
+import com.matias.budspop.data.DismissMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object OverlayController {
     private const val TAG = "BudsPopOverlay"
+    private const val TRIGGER_TAG = "BudsPopTrigger"
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
@@ -39,7 +41,16 @@ object OverlayController {
     private var lifecycleOwner: OverlayLifecycleOwner? = null
 
     private var currentBatteryState by mutableStateOf<BatteryState?>(null)
-    private var lastShowTimeMs: Long = 0L
+    private var lastShowElapsedMs: Long = 0L
+    private var activeMaxDurationMs: Long = 0L
+    private var isShowing: Boolean = false
+
+    private val watchdogRunnable = Runnable {
+        if (isShowing || overlayView != null) {
+            Log.w(TRIGGER_TAG, "Watchdog fired: overlay stuck > duration+5s, forcing state reset()")
+            resetInternal()
+        }
+    }
 
     fun prewarm(context: Context) {
         val appContext = context.applicationContext
@@ -56,29 +67,50 @@ object OverlayController {
     ) {
         val appContext = context.applicationContext
         if (!Settings.canDrawOverlays(appContext)) {
-            Log.w(TAG, "Cannot draw overlays: SYSTEM_ALERT_WINDOW not granted")
+            Log.w(TRIGGER_TAG, "Blocked: SYSTEM_ALERT_WINDOW not granted")
             return
         }
 
         mainHandler.post {
-            val now = System.currentTimeMillis()
-            if (overlayView != null) {
-                val prev = currentBatteryState
-                currentBatteryState = if (prev != null && !batteryState.hasDetailedLevels && prev.forceDetailedLayout) {
-                    prev.copy(single = batteryState.single ?: prev.single, timestamp = batteryState.timestamp)
+            val now = SystemClock.elapsedRealtime()
+            val config = overrideConfig ?: BudsPrefs(appContext).load()
+
+            // Watchdog / stale-state check
+            val existing = overlayView
+            if (existing != null) {
+                val detached = !existing.isAttachedToWindow
+                val expired = config.dismissMode == DismissMode.AUTO_TIMER &&
+                    lastShowElapsedMs > 0L &&
+                    (now - lastShowElapsedMs) > (activeMaxDurationMs + 5000L)
+
+                if (detached || expired) {
+                    Log.w(TRIGGER_TAG, "Stale overlay detected (detached=$detached, expired=$expired) -> resetting")
+                    resetInternal()
                 } else {
-                    batteryState
+                    Log.d(TRIGGER_TAG, "Overlay already active & attached -> updating battery state in place")
+                    val prev = currentBatteryState
+                    currentBatteryState = if (prev != null && !batteryState.hasDetailedLevels && prev.forceDetailedLayout) {
+                        prev.copy(single = batteryState.single ?: prev.single, timestamp = batteryState.timestamp)
+                    } else {
+                        batteryState
+                    }
+                    return@post
                 }
+            } else if (isShowing) {
+                Log.w(TRIGGER_TAG, "isShowing was true with null overlayView -> resetting")
+                resetInternal()
+            }
+
+            if (!force && lastShowElapsedMs > 0L && (now - lastShowElapsedMs) < 1500L) {
+                Log.d(TRIGGER_TAG, "Debounced duplicate show within 1500ms")
                 return@post
             }
 
-            if (!force && now - lastShowTimeMs < 1500L) {
-                return@post
-            }
-            lastShowTimeMs = now
+            Log.d(TRIGGER_TAG, "State check passed -> creating overlay for '${batteryState.deviceName}'")
+            lastShowElapsedMs = now
+            isShowing = true
             currentBatteryState = batteryState
 
-            val config = overrideConfig ?: BudsPrefs(appContext).load()
             val wm = windowManager ?: (appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
                 windowManager = it
             }
@@ -142,16 +174,28 @@ object OverlayController {
                 }
             }
 
-            runCatching {
+            var added = false
+            try {
                 wm.addView(container, params)
                 overlayView = container
                 overlayParams = params
+                added = true
+
+                // Schedule safety watchdog for AUTO_TIMER (4s reveal + duration + 5s margin)
+                mainHandler.removeCallbacks(watchdogRunnable)
+                activeMaxDurationMs = 4000L + config.displayDurationMs
+                if (config.dismissMode == DismissMode.AUTO_TIMER) {
+                    mainHandler.postDelayed(watchdogRunnable, activeMaxDurationMs + 5000L)
+                }
+
                 AudioRouter.playPhoneConfirmationChime(appContext, config)
-                Log.d(TAG, "Edge-to-edge overlay shown for ${batteryState.deviceName} (aura=${config.enableAuraEffect}, blur=${config.enableBlurEffect})")
-            }.onFailure { err ->
-                Log.e(TAG, "Failed to add overlay view", err)
-                owner.onDestroy()
-                lifecycleOwner = null
+                Log.d(TRIGGER_TAG, "addView() executed successfully for ${batteryState.deviceName} (aura=${config.enableAuraEffect}, blur=${config.enableBlurEffect})")
+            } catch (err: Throwable) {
+                Log.e(TRIGGER_TAG, "addView() failed for ${batteryState.deviceName}", err)
+            } finally {
+                if (!added) {
+                    resetInternal()
+                }
             }
         }
     }
@@ -172,20 +216,31 @@ object OverlayController {
 
     fun dismiss() {
         mainHandler.post {
-            val view = overlayView ?: return@post
+            resetInternal()
+        }
+    }
+
+    private fun resetInternal() {
+        mainHandler.removeCallbacks(watchdogRunnable)
+        val view = overlayView
+        try {
+            if (view != null) {
+                runCatching {
+                    windowManager?.removeViewImmediate(view)
+                }.onFailure {
+                    runCatching { windowManager?.removeView(view) }
+                }
+            }
+        } finally {
             overlayView = null
             overlayParams = null
             targetBlurPx = 0
             lastAppliedBlurPx = -1
-            runCatching {
-                windowManager?.removeViewImmediate(view)
-            }.onFailure {
-                runCatching { windowManager?.removeView(view) }
-            }
-            lifecycleOwner?.onDestroy()
+            isShowing = false
+            runCatching { lifecycleOwner?.onDestroy() }
             lifecycleOwner = null
             currentBatteryState = null
-            Log.d(TAG, "Overlay dismissed")
+            Log.d(TAG, "Overlay dismissed & state reset")
         }
     }
 }
