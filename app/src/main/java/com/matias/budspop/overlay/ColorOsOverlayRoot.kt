@@ -165,6 +165,9 @@ fun ColorOsOverlayRoot(
         while (isActive) {
             withFrameNanos { frameNanos ->
                 shaderTime = (frameNanos - startNanos) / 1_000_000_000f
+                if (config.enableBlurEffect) {
+                    OverlayController.updateBlurProgress(shaderProgress.value)
+                }
             }
         }
     }
@@ -194,11 +197,23 @@ fun ColorOsOverlayRoot(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { triggerDismiss() }
-                .organicEdgeGlow(
-                    style = config.glowStyle,
-                    isDark = isDark,
-                    progressProvider = { shaderProgress.value.coerceIn(0f, 1f) },
-                    timeProvider = { shaderTime }
+                .then(
+                    if (config.enableBlurEffect) {
+                        Modifier.progressiveBlurVeil(
+                            isDark = isDark,
+                            progressProvider = { shaderProgress.value.coerceIn(0f, 1f) }
+                        )
+                    } else Modifier
+                )
+                .then(
+                    if (config.enableAuraEffect) {
+                        Modifier.organicEdgeGlow(
+                            style = config.glowStyle,
+                            isDark = isDark,
+                            progressProvider = { shaderProgress.value.coerceIn(0f, 1f) },
+                            timeProvider = { shaderTime }
+                        )
+                    } else Modifier
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {

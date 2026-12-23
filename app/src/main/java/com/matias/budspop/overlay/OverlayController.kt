@@ -23,6 +23,8 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BatteryStateRepository
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 object OverlayController {
     private const val TAG = "BudsPopOverlay"
@@ -30,6 +32,9 @@ object OverlayController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var targetBlurPx: Int = 0
+    private var lastAppliedBlurPx: Int = -1
     private var lifecycleOwner: OverlayLifecycleOwner? = null
 
     private var currentBatteryState by mutableStateOf<BatteryState?>(null)
@@ -102,10 +107,17 @@ object OverlayController {
                 addView(composeView)
             }
 
+            val blurFlag = if (config.enableBlurEffect) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                blurFlag
+
+            targetBlurPx = if (config.enableBlurEffect) {
+                (config.blurRadiusDp * appContext.resources.displayMetrics.density).roundToInt().coerceIn(0, 140)
+            } else 0
+            lastAppliedBlurPx = 0
 
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -116,6 +128,9 @@ object OverlayController {
             ).apply {
                 gravity = Gravity.CENTER
                 dimAmount = 0f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    blurBehindRadius = 0
+                }
                 layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 } else {
@@ -129,7 +144,8 @@ object OverlayController {
             runCatching {
                 wm.addView(container, params)
                 overlayView = container
-                Log.d(TAG, "Edge-to-edge overlay shown for ${batteryState.deviceName}")
+                overlayParams = params
+                Log.d(TAG, "Edge-to-edge overlay shown for ${batteryState.deviceName} (aura=${config.enableAuraEffect}, blur=${config.enableBlurEffect})")
             }.onFailure { err ->
                 Log.e(TAG, "Failed to add overlay view", err)
                 owner.onDestroy()
@@ -138,10 +154,27 @@ object OverlayController {
         }
     }
 
+    fun updateBlurProgress(progress: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (targetBlurPx <= 0) return
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        val wm = windowManager ?: return
+        val newPx = (targetBlurPx * progress.coerceIn(0f, 1f)).roundToInt()
+        if (abs(newPx - lastAppliedBlurPx) >= 4 || (newPx == 0 && lastAppliedBlurPx != 0) || (newPx == targetBlurPx && lastAppliedBlurPx != targetBlurPx)) {
+            lastAppliedBlurPx = newPx
+            params.blurBehindRadius = newPx
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
     fun dismiss() {
         mainHandler.post {
             val view = overlayView ?: return@post
             overlayView = null
+            overlayParams = null
+            targetBlurPx = 0
+            lastAppliedBlurPx = -1
             runCatching {
                 windowManager?.removeViewImmediate(view)
             }.onFailure {

@@ -47,6 +47,12 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
                 val parsedDismiss = runCatching { DismissMode.valueOf(dismissArg.uppercase()) }.getOrNull()
                 if (parsedDismiss != null) overrideConfig = overrideConfig.copy(dismissMode = parsedDismiss)
             }
+            if (intent.hasExtra("enable_aura")) {
+                overrideConfig = overrideConfig.copy(enableAuraEffect = intent.getBooleanExtra("enable_aura", true))
+            }
+            if (intent.hasExtra("enable_blur")) {
+                overrideConfig = overrideConfig.copy(enableBlurEffect = intent.getBooleanExtra("enable_blur", true))
+            }
 
             val left = intent.getIntExtra("left", -1).takeIf { it in 0..100 }
             val right = intent.getIntExtra("right", -1).takeIf { it in 0..100 }

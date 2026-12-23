@@ -141,6 +141,33 @@ half4 main(float2 fragCoord) {
 }
 """
 
+private const val PROGRESSIVE_BLUR_VEIL_AGSL = """
+uniform float2 iResolution;
+uniform float uProgress;
+uniform float iIsDark;
+
+half4 main(float2 fragCoord) {
+    if (uProgress <= 0.001) return half4(0.0);
+
+    float2 res = max(iResolution, float2(1.0));
+    float2 uv = fragCoord / res;
+    float aspect = res.x / res.y;
+
+    // Expand progressively from bottom-center (0.5, 1.0) outward and upward
+    float2 delta = uv - float2(0.5, 1.0);
+    delta.x *= aspect * 0.68;
+    float normDist = length(delta) / 1.18;
+
+    float front = uProgress * 1.38;
+    float mask = 1.0 - smoothstep(front - 0.36, front, normDist);
+
+    half3 tint = mix(half3(0.95, 0.96, 0.99), half3(0.04, 0.05, 0.08), half(iIsDark));
+    float alpha = mask * smoothstep(0.0, 0.08, uProgress) * mix(0.22, 0.32, iIsDark);
+
+    return half4(tint * alpha, alpha);
+}
+"""
+
 fun glowPalette(style: GlowStyle, isDark: Boolean): Array<FloatArray> = when (style) {
     GlowStyle.IRIDESCENT -> if (isDark) arrayOf(
         floatArrayOf(0.16f, 0.85f, 0.96f),
@@ -250,6 +277,33 @@ fun Modifier.cinematicCardMesh(
         val colors = palette.take(3).map { Color(it[0], it[1], it[2], 0.55f) }
         onDrawBehind {
             drawRect(brush = Brush.verticalGradient(colors))
+        }
+    }
+}
+
+fun Modifier.progressiveBlurVeil(
+    isDark: Boolean,
+    progressProvider: () -> Float
+): Modifier = this.drawWithCache {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = RuntimeShader(PROGRESSIVE_BLUR_VEIL_AGSL)
+        val brush = ShaderBrush(shader)
+        onDrawBehind {
+            val p = progressProvider()
+            if (p > 0.001f) {
+                shader.setFloatUniform("iResolution", size.width, size.height)
+                shader.setFloatUniform("uProgress", p)
+                shader.setFloatUniform("iIsDark", if (isDark) 1f else 0f)
+                drawRect(brush = brush)
+            }
+        }
+    } else {
+        val fallbackColor = if (isDark) Color(0x520A0C12) else Color(0x38F2F4F8)
+        onDrawBehind {
+            val p = progressProvider()
+            if (p > 0.001f) {
+                drawRect(color = fallbackColor.copy(alpha = fallbackColor.alpha * p))
+            }
         }
     }
 }

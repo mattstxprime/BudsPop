@@ -377,6 +377,70 @@ private fun SettingsScreen(
                 }
             }
 
+            // Overlay Background Effects (Aura & Progressive Blur)
+            CleanSection(title = "Efecto de fondo del overlay") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Efecto Aura en los bordes", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Resplandor iridiscente perimetral y onda de agua",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = config.enableAuraEffect,
+                        onCheckedChange = { onConfigChange(config.copy(enableAuraEffect = it)) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Efecto Difuminado de fondo", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Despliegue progresivo desde abajo sobre la pantalla",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = config.enableBlurEffect,
+                        onCheckedChange = { onConfigChange(config.copy(enableBlurEffect = it)) }
+                    )
+                }
+
+                if (config.enableBlurEffect) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Intensidad del difuminado", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${config.blurRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Slider(
+                        value = config.blurRadiusDp,
+                        onValueChange = { onConfigChange(config.copy(blurRadiusDp = it)) },
+                        valueRange = 8f..50f
+                    )
+                }
+            }
+
             // Edge Glow Style & Theme
             CleanSection(title = "Iluminación y Apariencia") {
                 Text(

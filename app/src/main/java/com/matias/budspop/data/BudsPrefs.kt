@@ -39,6 +39,9 @@ data class BudsConfig(
     val glowStyle: GlowStyle = GlowStyle.IRIDESCENT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dismissMode: DismissMode = DismissMode.AUTO_TIMER,
+    val enableAuraEffect: Boolean = true,
+    val enableBlurEffect: Boolean = true,
+    val blurRadiusDp: Float = 28f,
     val customVideoPath: String? = null,
     val customImagePath: String? = null,
     val cardOpacity: Float = 0.88f,
@@ -74,6 +77,9 @@ class BudsPrefs(context: Context) {
             glowStyle = glow,
             themeMode = theme,
             dismissMode = dismiss,
+            enableAuraEffect = prefs.getBoolean(KEY_ENABLE_AURA, true),
+            enableBlurEffect = prefs.getBoolean(KEY_ENABLE_BLUR, true),
+            blurRadiusDp = prefs.getFloat(KEY_BLUR_RADIUS, 28f).coerceIn(8f, 50f),
             customVideoPath = prefs.getString(KEY_CUSTOM_VIDEO, null)?.takeIf { File(it).exists() },
             customImagePath = prefs.getString(KEY_CUSTOM_IMAGE, null)?.takeIf { File(it).exists() },
             cardOpacity = prefs.getFloat(KEY_CARD_OPACITY, 0.88f).coerceIn(0.45f, 1.0f),
@@ -92,6 +98,9 @@ class BudsPrefs(context: Context) {
             .putString(KEY_GLOW_STYLE, config.glowStyle.name)
             .putString(KEY_THEME_MODE, config.themeMode.name)
             .putString(KEY_DISMISS_MODE, config.dismissMode.name)
+            .putBoolean(KEY_ENABLE_AURA, config.enableAuraEffect)
+            .putBoolean(KEY_ENABLE_BLUR, config.enableBlurEffect)
+            .putFloat(KEY_BLUR_RADIUS, config.blurRadiusDp)
             .putString(KEY_CUSTOM_VIDEO, config.customVideoPath)
             .putString(KEY_CUSTOM_IMAGE, config.customImagePath)
             .putFloat(KEY_CARD_OPACITY, config.cardOpacity)
@@ -184,6 +193,9 @@ class BudsPrefs(context: Context) {
         private const val KEY_GLOW_STYLE = "glow_style"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DISMISS_MODE = "dismiss_mode"
+        private const val KEY_ENABLE_AURA = "enable_aura_effect"
+        private const val KEY_ENABLE_BLUR = "enable_blur_effect"
+        private const val KEY_BLUR_RADIUS = "blur_radius_dp"
         private const val KEY_CUSTOM_VIDEO = "custom_video_path"
         private const val KEY_CUSTOM_IMAGE = "custom_image_path"
         private const val KEY_CARD_OPACITY = "card_opacity"
