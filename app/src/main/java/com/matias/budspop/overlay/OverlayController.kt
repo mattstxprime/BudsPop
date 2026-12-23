@@ -41,7 +41,7 @@ object OverlayController {
         if (windowManager == null) {
             windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         }
-        GlbAssetCache.prewarm(appContext)
+        ImageAssetCache.prewarm(appContext)
     }
 
     fun show(

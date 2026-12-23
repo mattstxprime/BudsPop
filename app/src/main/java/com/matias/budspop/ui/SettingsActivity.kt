@@ -148,7 +148,6 @@ private fun SettingsScreen(
             if (imported != null) {
                 val (mode, path) = imported
                 val updated = when (mode) {
-                    VisualMode.MODEL_3D -> config.copy(visualMode = mode, customModelPath = path)
                     VisualMode.VIDEO -> config.copy(visualMode = mode, customVideoPath = path)
                     VisualMode.IMAGE -> config.copy(visualMode = mode, customImagePath = path)
                 }
@@ -253,7 +252,7 @@ private fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Opacidad de tarjeta", style = MaterialTheme.typography.bodyMedium)
+                    Text("Densidad del cristal", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "${(config.cardOpacity * 100).roundToInt()}%",
                         style = MaterialTheme.typography.bodyMedium,
@@ -264,7 +263,7 @@ private fun SettingsScreen(
                 Slider(
                     value = config.cardOpacity,
                     onValueChange = { onConfigChange(config.copy(cardOpacity = it)) },
-                    valueRange = 0.20f..0.80f
+                    valueRange = 0.40f..1.35f
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -340,13 +339,12 @@ private fun SettingsScreen(
             // Visual Asset Importer
             CleanSection(title = "Contenido Visual") {
                 val activePath = when (config.visualMode) {
-                    VisualMode.MODEL_3D -> config.customModelPath
                     VisualMode.VIDEO -> config.customVideoPath
                     VisualMode.IMAGE -> config.customImagePath
                 }
 
                 FilledTonalButton(
-                    onClick = { anyFilePicker.launch(arrayOf("*/*")) },
+                    onClick = { anyFilePicker.launch(arrayOf("image/*", "video/*")) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -354,7 +352,7 @@ private fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Importar Imagen / Video / Modelo 3D (.glb)")
+                    Text("Importar Imagen o Video Loop")
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -366,7 +364,7 @@ private fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (activePath != null) File(activePath).name else "Modelo 3D Buds (Por defecto)",
+                            text = if (activePath != null) File(activePath).name else "Redmi Buds 6 Play (Oficial)",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -380,10 +378,9 @@ private fun SettingsScreen(
                         IconButton(onClick = {
                             onConfigChange(
                                 config.copy(
-                                    visualMode = VisualMode.MODEL_3D,
+                                    visualMode = VisualMode.IMAGE,
                                     customImagePath = null,
-                                    customVideoPath = null,
-                                    customModelPath = null
+                                    customVideoPath = null
                                 )
                             )
                         }) {

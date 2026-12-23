@@ -5,6 +5,7 @@ import android.app.Notification
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 
 data class BatteryState(
@@ -99,7 +100,10 @@ object BluetoothBatteryReader {
 
         fun readKey(key: Int): Int? = runCatching {
             val bytes = getMetadataMethod.invoke(device, key) as? ByteArray ?: return@runCatching null
-            String(bytes, Charsets.UTF_8).trim().toIntOrNull()?.takeIf { it in 0..100 }
+            val raw = String(bytes, Charsets.UTF_8).trim()
+            val parsed = raw.toIntOrNull()?.takeIf { it in 0..100 }
+            Log.d("BudsPopBattery", "getMetadata($key) raw='$raw' parsed=$parsed device=$displayName")
+            parsed
         }.getOrNull()
 
         val left = readKey(METADATA_UNTETHERED_LEFT_BATTERY)
@@ -125,9 +129,9 @@ object FastPairNotificationParser {
         "com.xiaomi.bluetooth"
     )
 
-    private val LEFT_REGEX = Regex("""(?:L|Left|Izq(?:uierdo)?)\s*[:\-•]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
-    private val RIGHT_REGEX = Regex("""(?:R|Right|Der(?:echo)?)\s*[:\-•]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
-    private val CASE_REGEX = Regex("""(?:Case|Estuche|Caja|Charging\s*case)\s*[:\-•]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+    private val LEFT_REGEX = Regex("""(?:izq(?:uierdo)?|left|\bL\b)\D{0,8}(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+    private val RIGHT_REGEX = Regex("""(?:der(?:echo)?|right|\bR\b)\D{0,8}(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+    private val CASE_REGEX = Regex("""(?:estuche|caja|funda|case|est\.?)\D{0,10}(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
     private val SINGLE_PCT_REGEX = Regex("""(\d{1,3})\s*%""")
 
     fun isCandidatePackage(packageName: String): Boolean = packageName in FAST_PAIR_PACKAGES
@@ -153,6 +157,8 @@ object FastPairNotificationParser {
             .joinToString(" | ")
 
         if (combined.isBlank()) return null
+
+        Log.d("BudsPopBattery", "FastPair notif pkg=${sbn.packageName} title='$title' text='$text' bigText='$bigText' lines='$lines'")
 
         val matchesTarget = targetDeviceName.isNotBlank() &&
             combined.contains(targetDeviceName, ignoreCase = true)

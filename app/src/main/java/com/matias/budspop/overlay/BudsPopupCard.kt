@@ -1,15 +1,9 @@
 package com.matias.budspop.overlay
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,8 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +47,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.ThemeMode
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun BudsPopupOverlay(
@@ -72,6 +68,7 @@ fun BudsPopupOverlay(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
     val isDark = when (config.themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -91,19 +88,54 @@ fun BudsPopupOverlay(
         Color(config.accentColorArgb)
     }
 
-    var visible by remember { mutableStateOf(false) }
+    // 120 FPS GPU-only bouncy spring animation (zero recomposition per frame)
+    val enterProgress = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
+    fun triggerDismiss() {
+        scope.launch {
+            enterProgress.animateTo(0f, tween(180))
+            onDismiss()
+        }
+    }
+
     LaunchedEffect(Unit) {
-        visible = true
+        enterProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
     }
 
     LaunchedEffect(batteryState.timestamp, config.displayDurationMs) {
         delay(config.displayDurationMs)
-        visible = false
-        delay(240)
+        enterProgress.animateTo(0f, tween(180))
         onDismiss()
     }
+
+    // Layered gradient opacity (no flat opacity, no hard borders)
+    val opacityScale = config.cardOpacity.coerceIn(0.40f, 1.35f)
+    val cardBgBrush = if (isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF262630).copy(alpha = (0.60f * opacityScale).coerceIn(0.25f, 0.85f)),
+                Color(0xFF121216).copy(alpha = (0.35f * opacityScale).coerceIn(0.15f, 0.65f))
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFFFFFFF).copy(alpha = (0.80f * opacityScale).coerceIn(0.35f, 0.92f)),
+                Color(0xFFE8ECF2).copy(alpha = (0.53f * opacityScale).coerceIn(0.22f, 0.72f))
+            )
+        )
+    }
+
+    val primaryText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111318)
+    val secondaryText = if (isDark) Color(0xFFD4D4D8) else Color(0xFF3F3F46)
+    val cardShape = RoundedCornerShape(30.dp)
 
     MaterialTheme(colorScheme = colorScheme) {
         Box(
@@ -113,163 +145,138 @@ fun BudsPopupOverlay(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = slideInVertically(
-                    initialOffsetY = { it / 2 },
-                    animationSpec = spring(
-                        dampingRatio = 0.80f,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeIn(tween(180)) + scaleIn(
-                    initialScale = 0.96f,
-                    animationSpec = spring(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ),
-                exit = slideOutVertically(
-                    targetOffsetY = { it / 2 },
-                    animationSpec = tween(200)
-                ) + fadeOut(tween(160))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = enterProgress.value
+                        translationY = (1f - p) * 280f + dragOffsetY
+                        val scale = 0.92f + (0.08f * p)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = p.coerceIn(0f, 1f)
+                    }
+                    .clip(cardShape)
+                    .background(cardBgBrush)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetY > 85f) {
+                                    triggerDismiss()
+                                } else {
+                                    dragOffsetY = 0f
+                                }
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                            }
+                        )
+                    }
             ) {
-                val baseAlpha = config.cardOpacity.coerceIn(0.20f, 0.80f)
-                val bottomAlpha = (baseAlpha + 0.08f).coerceAtMost(0.86f)
-
-                val cardBgBrush = if (isDark) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF18181C).copy(alpha = baseAlpha),
-                            Color(0xFF101014).copy(alpha = bottomAlpha)
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFFFFFFFF).copy(alpha = baseAlpha),
-                            Color(0xFFF2F3F7).copy(alpha = bottomAlpha)
-                        )
-                    )
-                }
-
-                val primaryText = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111318)
-                val secondaryText = if (isDark) Color(0xFFD4D4D8) else Color(0xFF3F3F46)
-                val cardShape = RoundedCornerShape(30.dp)
-
-                // High-transparency borderless glass card (window blur behind is handled by WindowManager)
+                // Subtle top specular highlight (depth without hard borders)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-                        .clip(cardShape)
-                        .background(cardBgBrush)
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (dragOffsetY > 80f) {
-                                        visible = false
-                                        onDismiss()
-                                    } else {
-                                        dragOffsetY = 0f
-                                    }
-                                },
-                                onVerticalDrag = { _, dragAmount ->
-                                    dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
-                                }
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = if (isDark) 0.08f else 0.25f),
+                                0.35f to Color.Transparent
                             )
-                        }
-                ) {
-                    // Subtle radial accent tint without any hard edges
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        accent.copy(alpha = if (isDark) 0.12f else 0.08f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
+                        )
+                )
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Top header: Device Name + Status + Close
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .width(34.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(secondaryText.copy(alpha = 0.28f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = batteryState.deviceName,
+                                color = primaryText,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            IconButton(
-                                onClick = {
-                                    visible = false
-                                    onDismiss()
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .size(28.dp)
-                            ) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Cerrar",
-                                    tint = secondaryText.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Rounded.BluetoothAudio,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Conectado",
+                                    color = secondaryText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
 
+                        IconButton(
+                            onClick = { triggerDismiss() },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cerrar",
+                                tint = secondaryText.copy(alpha = 0.75f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Central Earbuds Visual with soft ambient glow (alpha = 0.25f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(172.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(165.dp)
+                                .background(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accent.copy(alpha = 0.25f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                )
+                        )
                         VisualShowcaseContent(
                             config = config,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(164.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = batteryState.deviceName,
-                            color = primaryText,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Conectado",
-                                color = secondaryText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        BatteryRowSection(
-                            batteryState = batteryState,
-                            accent = accent,
-                            isDark = isDark,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText
+                                .height(168.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 3 Translucent Capsules (L / R / Estuche) or Single Bar
+                    BatteryRowSection(
+                        batteryState = batteryState,
+                        accent = accent,
+                        isDark = isDark,
+                        primaryText = primaryText,
+                        secondaryText = secondaryText
+                    )
                 }
             }
         }
@@ -284,7 +291,7 @@ private fun BatteryRowSection(
     primaryText: Color,
     secondaryText: Color
 ) {
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+    val pillBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.055f)
 
     if (batteryState.hasDetailedLevels || batteryState.forceDetailedLayout) {
         Row(
@@ -292,7 +299,8 @@ private fun BatteryRowSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             BatteryPill(
-                label = "L",
+                label = "Izq. (L)",
+                icon = Icons.Rounded.Headphones,
                 percent = batteryState.left,
                 accent = accent,
                 pillBg = pillBg,
@@ -301,7 +309,8 @@ private fun BatteryRowSection(
                 modifier = Modifier.weight(1f)
             )
             BatteryPill(
-                label = "R",
+                label = "Der. (R)",
+                icon = Icons.Rounded.Headphones,
                 percent = batteryState.right,
                 accent = accent,
                 pillBg = pillBg,
@@ -311,6 +320,7 @@ private fun BatteryRowSection(
             )
             BatteryPill(
                 label = "Estuche",
+                icon = Icons.Rounded.Inventory2,
                 percent = batteryState.case,
                 accent = accent,
                 pillBg = pillBg,
@@ -385,6 +395,7 @@ private fun BatteryRowSection(
 @Composable
 private fun BatteryPill(
     label: String,
+    icon: ImageVector,
     percent: Int?,
     accent: Color,
     pillBg: Color,
@@ -393,15 +404,6 @@ private fun BatteryPill(
     modifier: Modifier = Modifier
 ) {
     val barColor = if (percent != null) batteryColor(percent, accent) else secondaryText.copy(alpha = 0.25f)
-    val animatedProgress = remember(percent) { Animatable(percent?.div(100f) ?: 0f) }
-    LaunchedEffect(percent) {
-        if (percent != null) {
-            animatedProgress.animateTo(
-                targetValue = percent / 100f,
-                animationSpec = tween(380)
-            )
-        }
-    }
 
     Surface(
         modifier = modifier,
@@ -409,16 +411,25 @@ private fun BatteryPill(
         color = pillBg
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = label,
-                color = secondaryText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = secondaryText,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = label,
+                    color = secondaryText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (percent != null) "$percent%" else "--",
                 color = primaryText,
@@ -427,7 +438,7 @@ private fun BatteryPill(
             )
             Spacer(modifier = Modifier.height(6.dp))
             LinearProgressIndicator(
-                progress = { if (percent != null) animatedProgress.value else 0f },
+                progress = { if (percent != null) percent / 100f else 0f },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
