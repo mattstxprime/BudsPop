@@ -23,13 +23,15 @@ class BudsNotificationListenerService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
+        BudsMonitorService.start(this)
         OverlayController.prewarm(this)
         registerDynamicBtReceiver()
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.d(TRIGGER_TAG, "NotificationListener connected - dynamic BT receiver active")
+        Log.d(TRIGGER_TAG, "NotificationListener connected - ensuring BudsMonitorService")
+        BudsMonitorService.start(this)
         OverlayController.prewarm(this)
         registerDynamicBtReceiver()
     }
@@ -51,7 +53,13 @@ class BudsNotificationListenerService : NotificationListenerService() {
             .onFailure { Log.w(TAG, "Could not cancel notification ${sbn.key}", it) }
 
         BatteryStateRepository.updateFromFastPair(parsed)
-        OverlayController.show(this, parsed, force = true)
+        BudsMonitorService.start(this)
+        val fgService = BudsMonitorService.instance
+        if (fgService != null) {
+            fgService.showOverlayOnMain(parsed, force = true)
+        } else {
+            OverlayController.show(this, parsed, force = true)
+        }
     }
 
     override fun onListenerDisconnected() {

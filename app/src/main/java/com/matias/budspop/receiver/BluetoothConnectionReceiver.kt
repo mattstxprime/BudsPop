@@ -19,6 +19,7 @@ import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.DismissMode
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
+import com.matias.budspop.service.BudsMonitorService
 
 class BluetoothConnectionReceiver : BroadcastReceiver() {
 
@@ -125,19 +126,23 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
         if (!allowed) return
 
         // Start a clean session with null battery levels (no fake 100% or stale values),
-        // open the overlay immediately, and poll real metadata in background.
+        // ensure BudsMonitorService is alive, open the overlay on its Main thread, and poll metadata.
+        BudsMonitorService.start(context)
         val deviceKey = device.address ?: deviceName
         BatteryStateRepository.init(context)
         BatteryStateRepository.startSession(deviceName, forceDetailedLayout = true, deviceKey = deviceKey)
         BatteryStateRepository.startMetadataPolling(context, device, deviceName)
 
-        OverlayController.show(
-            context = context,
-            batteryState = BatteryState(
-                deviceName = deviceName,
-                forceDetailedLayout = true
-            )
+        val initialState = BatteryState(
+            deviceName = deviceName,
+            forceDetailedLayout = true
         )
+        val fgService = BudsMonitorService.instance
+        if (fgService != null) {
+            fgService.showOverlayOnMain(initialState)
+        } else {
+            OverlayController.show(context = context, batteryState = initialState)
+        }
     }
 
     private fun extractDevice(intent: Intent): BluetoothDevice? {

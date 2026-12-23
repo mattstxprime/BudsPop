@@ -94,6 +94,7 @@ import com.matias.budspop.data.GlowStyle
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
 import com.matias.budspop.overlay.cinematicCardMesh
+import com.matias.budspop.service.BudsMonitorService
 import com.matias.budspop.service.BudsNotificationListenerService
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -111,6 +112,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BudsMonitorService.start(this)
         setContent {
             val prefs = remember { BudsPrefs(this) }
             var config by remember { mutableStateOf(prefs.load()) }
