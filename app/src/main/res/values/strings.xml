@@ -97,4 +97,10 @@
     <string name="perm_nls">Fast Pair Reader (L / R / Case)</string>
     <string name="perm_active">Active</string>
     <string name="perm_grant">Grant</string>
+
+    <!-- Refresh Rate -->
+    <string name="section_refresh_rate">Refresh Rate / Smoothness</string>
+    <string name="refresh_rate_desc">Apply target frame rate to the popup overlay and settings UI</string>
+    <string name="refresh_rate_auto">Auto (System)</string>
+    <string name="refresh_rate_hz">%1$d Hz</string>
 </resources>

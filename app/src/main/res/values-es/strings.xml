@@ -97,4 +97,10 @@
     <string name="perm_nls">Lector Fast Pair (L / R / Estuche)</string>
     <string name="perm_active">Activo</string>
     <string name="perm_grant">Conceder</string>
+
+    <!-- Refresh Rate -->
+    <string name="section_refresh_rate">Tasa de refresco / Fluidez</string>
+    <string name="refresh_rate_desc">Aplica la frecuencia de actualización al overlay y a la pantalla de ajustes</string>
+    <string name="refresh_rate_auto">Automático (Sistema)</string>
+    <string name="refresh_rate_hz">%1$d Hz</string>
 </resources>

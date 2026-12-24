@@ -2,12 +2,14 @@ package com.matias.budspop.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -25,8 +27,41 @@ import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.DismissMode
+import com.matias.budspop.data.RefreshRateOption
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+object DisplayRefreshHelper {
+    fun getSupportedRates(display: Display?): Set<Int> {
+        if (display == null) return emptySet()
+        return display.supportedModes.map { it.refreshRate.roundToInt() }.toSet()
+    }
+
+    fun applyToLayoutParams(
+        params: WindowManager.LayoutParams,
+        display: Display?,
+        option: RefreshRateOption
+    ) {
+        if (option == RefreshRateOption.AUTO) {
+            params.preferredRefreshRate = 0f
+            params.preferredDisplayModeId = 0
+            return
+        }
+        val targetHz = option.hz.toFloat()
+        params.preferredRefreshRate = targetHz
+        if (display != null) {
+            val active = display.mode
+            val bestMode = display.supportedModes
+                .filter { it.physicalWidth == active.physicalWidth && it.physicalHeight == active.physicalHeight }
+                .minByOrNull { abs(it.refreshRate - targetHz) }
+            if (bestMode != null && abs(bestMode.refreshRate - targetHz) <= 5f) {
+                params.preferredDisplayModeId = bestMode.modeId
+            } else {
+                params.preferredDisplayModeId = 0
+            }
+        }
+    }
+}
 
 object OverlayController {
     private const val TAG = "BudsPopOverlay"
@@ -172,6 +207,9 @@ object OverlayController {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     fitInsetsTypes = 0
                 }
+                val dm = appContext.getSystemService(DisplayManager::class.java)
+                val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+                DisplayRefreshHelper.applyToLayoutParams(this, display, config.refreshRate)
             }
 
             var added = false

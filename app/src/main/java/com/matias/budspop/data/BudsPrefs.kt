@@ -41,6 +41,14 @@ enum class AppLanguage(val tag: String) {
     PT("pt")
 }
 
+enum class RefreshRateOption(val hz: Int) {
+    AUTO(0),
+    HZ_60(60),
+    HZ_90(90),
+    HZ_120(120),
+    HZ_165(165)
+}
+
 data class BudsConfig(
     val targetDeviceName: String = DEFAULT_DEVICE_NAME,
     val matchAnyAudioDevice: Boolean = true,
@@ -53,6 +61,7 @@ data class BudsConfig(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dismissMode: DismissMode = DismissMode.AUTO_TIMER,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val refreshRate: RefreshRateOption = RefreshRateOption.AUTO,
     val enableAuraEffect: Boolean = true,
     val enableBlurEffect: Boolean = true,
     val blurRadiusDp: Float = 28f,
@@ -94,6 +103,8 @@ class BudsPrefs(context: Context) {
         val dismiss = runCatching { DismissMode.valueOf(dismissName ?: "") }.getOrDefault(DismissMode.AUTO_TIMER)
         val langName = prefs.getString(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.name)
         val lang = runCatching { AppLanguage.valueOf(langName ?: "") }.getOrDefault(AppLanguage.SYSTEM)
+        val hzName = prefs.getString(KEY_REFRESH_RATE, RefreshRateOption.AUTO.name)
+        val hz = runCatching { RefreshRateOption.valueOf(hzName ?: "") }.getOrDefault(RefreshRateOption.AUTO)
 
         return BudsConfig(
             targetDeviceName = prefs.getString(KEY_TARGET_DEVICE, BudsConfig.DEFAULT_DEVICE_NAME)
@@ -108,6 +119,7 @@ class BudsPrefs(context: Context) {
             themeMode = theme,
             dismissMode = dismiss,
             appLanguage = lang,
+            refreshRate = hz,
             enableAuraEffect = prefs.getBoolean(KEY_ENABLE_AURA, true),
             enableBlurEffect = prefs.getBoolean(KEY_ENABLE_BLUR, true),
             blurRadiusDp = prefs.getFloat(KEY_BLUR_RADIUS, 28f).coerceIn(8f, 50f),
@@ -140,6 +152,7 @@ class BudsPrefs(context: Context) {
             .putString(KEY_THEME_MODE, config.themeMode.name)
             .putString(KEY_DISMISS_MODE, config.dismissMode.name)
             .putString(KEY_APP_LANGUAGE, config.appLanguage.name)
+            .putString(KEY_REFRESH_RATE, config.refreshRate.name)
             .putBoolean(KEY_ENABLE_AURA, config.enableAuraEffect)
             .putBoolean(KEY_ENABLE_BLUR, config.enableBlurEffect)
             .putFloat(KEY_BLUR_RADIUS, config.blurRadiusDp)
@@ -254,6 +267,7 @@ class BudsPrefs(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DISMISS_MODE = "dismiss_mode"
         private const val KEY_APP_LANGUAGE = "app_language"
+        private const val KEY_REFRESH_RATE = "refresh_rate_option"
         private const val KEY_ENABLE_AURA = "enable_aura_effect"
         private const val KEY_ENABLE_BLUR = "enable_blur_effect"
         private const val KEY_BLUR_RADIUS = "blur_radius_dp"

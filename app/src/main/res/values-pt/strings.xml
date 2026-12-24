@@ -97,4 +97,10 @@
     <string name="perm_nls">Leitor Fast Pair (Esq / Dir / Estojo)</string>
     <string name="perm_active">Ativo</string>
     <string name="perm_grant">Conceder</string>
+
+    <!-- Refresh Rate -->
+    <string name="section_refresh_rate">Taxa de atualização / Fluidez</string>
+    <string name="refresh_rate_desc">Aplica a frequência de quadros ao overlay e à tela de ajustes</string>
+    <string name="refresh_rate_auto">Automático (Sistema)</string>
+    <string name="refresh_rate_hz">%1$d Hz</string>
 </resources>
