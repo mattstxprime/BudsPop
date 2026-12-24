@@ -181,9 +181,9 @@ object OverlayController {
                 overlayParams = params
                 added = true
 
-                // Schedule safety watchdog for AUTO_TIMER (4s reveal + duration + 5s margin)
+                // Schedule safety watchdog for AUTO_TIMER (dataDelay + duration + 5s margin)
                 mainHandler.removeCallbacks(watchdogRunnable)
-                activeMaxDurationMs = 4000L + config.displayDurationMs
+                activeMaxDurationMs = config.dataDelayMs.coerceIn(0L, 5000L) + config.displayDurationMs
                 if (config.dismissMode == DismissMode.AUTO_TIMER) {
                     mainHandler.postDelayed(watchdogRunnable, activeMaxDurationMs + 5000L)
                 }

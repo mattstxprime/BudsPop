@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.matias.budspop.data.BudsConfig
 import com.matias.budspop.data.GlowStyle
 
 private const val ORGANIC_EDGE_GLOW_AGSL = """
@@ -42,24 +43,27 @@ half4 main(float2 fragCoord) {
     float minDim = min(res.x, res.y);
     float aspect = res.x / res.y;
 
-    // 1. Water-drop Screen Ripple originating at bottom-center (0.5, 1.0)
+    // 1. Isotropic Water-drop Screen Ripple originating at bottom-center (0.5, 1.0)
+    // Corrects X by aspect so the circle stays perfectly round on 16:9, 22:9, foldables, or tablets
     float2 rippleOrigin = float2(0.5, 1.0);
     float2 rDelta = uv - rippleOrigin;
     rDelta.x *= aspect;
+    float maxDiag = length(float2(aspect * 0.5, 1.0));
     float rippleDist = length(rDelta);
-    float radius = uProgress * 1.45;
+    float radius = uProgress * maxDiag * 1.12;
     float distToWave = abs(rippleDist - radius);
     float bandWidth = 0.22;
 
     float envelope = smoothstep(bandWidth, 0.0, distToWave) * smoothstep(0.0, 0.08, uProgress);
     float wave = sin((rippleDist - radius) * 30.0) * envelope;
-    float2 displacedUV = uv + normalize(rDelta + float2(0.0001)) * wave * 0.048;
+    float2 invAspectDir = normalize(float2(rDelta.x / max(aspect, 0.01), rDelta.y) + float2(0.0001));
+    float2 displacedUV = uv + invAspectDir * wave * 0.045;
     float2 warpedCoord = displacedUV * res;
 
     // 2. Progressive directional reveal from bottom-center (0.5, 1.0) upward to top edge
     float2 revealDelta = displacedUV - float2(0.5, 1.0);
     revealDelta.x *= aspect * 0.65;
-    float normDist = length(revealDelta) / 1.18;
+    float normDist = length(revealDelta) / max(maxDiag * 0.95, 0.8);
     float revealFront = uProgress * 1.35;
     float revealMask = 1.0 - smoothstep(revealFront - 0.30, revealFront, normDist);
 
@@ -73,7 +77,7 @@ half4 main(float2 fragCoord) {
     float outerFade = 1.0 - smoothstep(0.0, minDim * 0.26, edgeDist);
     float edgeMask = (tightRim + softBloom) * outerFade;
 
-    // 4. 4 orbiting iridescent light foci
+    // 4. 4 orbiting light foci
     float2 l1 = orbitPoint(iTime * 0.85, halfRes);
     float2 l2 = orbitPoint(-iTime * 0.65 + 1.57, halfRes);
     float2 l3 = orbitPoint(iTime * 0.52 + 3.14, halfRes);
@@ -90,7 +94,6 @@ half4 main(float2 fragCoord) {
         (iCol1 * w1 + iCol2 * w2 + iCol3 * w3 + iCol4 * w4) / wSum
     );
 
-    // Specular rim + clear luminous crest sweeping along the water ripple wave
     float rimSpec = pow(tightRim, 2.2) * (0.38 + 0.22 * sin(iTime * 2.4 + atan(p.y, p.x) * 2.0));
     float crestBand = smoothstep(0.14, 0.0, distToWave) * smoothstep(0.0, 0.10, uProgress) * (1.0 - smoothstep(0.82, 1.0, uProgress) * 0.65);
     float crestHighlight = pow(crestBand, 1.5) * (0.65 + 0.35 * max(wave, 0.0));
@@ -153,10 +156,10 @@ half4 main(float2 fragCoord) {
     float2 uv = fragCoord / res;
     float aspect = res.x / res.y;
 
-    // Expand progressively from bottom-center (0.5, 1.0) outward and upward
     float2 delta = uv - float2(0.5, 1.0);
     delta.x *= aspect * 0.68;
-    float normDist = length(delta) / 1.18;
+    float maxDiag = length(float2(aspect * 0.45, 1.0));
+    float normDist = length(delta) / max(maxDiag, 0.8);
 
     float front = uProgress * 1.38;
     float mask = 1.0 - smoothstep(front - 0.36, front, normDist);
@@ -168,60 +171,109 @@ half4 main(float2 fragCoord) {
 }
 """
 
-fun glowPalette(style: GlowStyle, isDark: Boolean): Array<FloatArray> = when (style) {
-    GlowStyle.IRIDESCENT -> if (isDark) arrayOf(
-        floatArrayOf(0.16f, 0.85f, 0.96f),
-        floatArrayOf(0.58f, 0.32f, 0.98f),
-        floatArrayOf(0.22f, 0.52f, 1.00f),
-        floatArrayOf(0.96f, 0.38f, 0.74f)
-    ) else arrayOf(
-        floatArrayOf(0.45f, 0.92f, 0.98f),
-        floatArrayOf(0.74f, 0.58f, 1.00f),
-        floatArrayOf(0.48f, 0.72f, 1.00f),
-        floatArrayOf(1.00f, 0.62f, 0.84f)
-    )
-    GlowStyle.AURORA -> if (isDark) arrayOf(
-        floatArrayOf(0.06f, 0.94f, 0.78f),
-        floatArrayOf(0.18f, 0.68f, 1.00f),
-        floatArrayOf(0.44f, 0.96f, 0.88f),
-        floatArrayOf(0.38f, 0.42f, 0.98f)
-    ) else arrayOf(
-        floatArrayOf(0.42f, 0.96f, 0.86f),
-        floatArrayOf(0.48f, 0.80f, 1.00f),
-        floatArrayOf(0.64f, 0.98f, 0.92f),
-        floatArrayOf(0.58f, 0.64f, 1.00f)
-    )
-    GlowStyle.NEON_ROSE -> if (isDark) arrayOf(
-        floatArrayOf(1.00f, 0.24f, 0.58f),
-        floatArrayOf(0.68f, 0.26f, 0.98f),
-        floatArrayOf(1.00f, 0.48f, 0.44f),
-        floatArrayOf(0.38f, 0.58f, 1.00f)
-    ) else arrayOf(
-        floatArrayOf(1.00f, 0.52f, 0.74f),
-        floatArrayOf(0.80f, 0.54f, 1.00f),
-        floatArrayOf(1.00f, 0.66f, 0.60f),
-        floatArrayOf(0.58f, 0.74f, 1.00f)
-    )
-    GlowStyle.SUNSET -> if (isDark) arrayOf(
-        floatArrayOf(1.00f, 0.54f, 0.26f),
-        floatArrayOf(0.98f, 0.28f, 0.56f),
-        floatArrayOf(1.00f, 0.78f, 0.34f),
-        floatArrayOf(0.62f, 0.36f, 0.96f)
-    ) else arrayOf(
-        floatArrayOf(1.00f, 0.70f, 0.48f),
-        floatArrayOf(1.00f, 0.54f, 0.72f),
-        floatArrayOf(1.00f, 0.86f, 0.56f),
-        floatArrayOf(0.76f, 0.60f, 1.00f)
-    )
+private fun Color.toFloatArray(): FloatArray = floatArrayOf(red, green, blue)
+
+fun glowPalette(
+    config: BudsConfig,
+    isDark: Boolean,
+    dynamicColors: Triple<Color, Color, Color>? = null
+): Array<FloatArray> {
+    if (config.useDynamicGlowColors && dynamicColors != null) {
+        val (p, s, t) = dynamicColors
+        return arrayOf(
+            p.toFloatArray(),
+            s.toFloatArray(),
+            t.toFloatArray(),
+            Color(
+                red = ((p.red + t.red) * 0.5f).coerceIn(0f, 1f),
+                green = ((p.green + t.green) * 0.5f).coerceIn(0f, 1f),
+                blue = ((p.blue + t.blue) * 0.5f).coerceIn(0f, 1f)
+            ).toFloatArray()
+        )
+    }
+
+    return when (config.glowStyle) {
+        GlowStyle.APPLE_INTELLIGENCE -> if (isDark) arrayOf(
+            floatArrayOf(0.16f, 0.85f, 0.96f),
+            floatArrayOf(0.58f, 0.32f, 0.98f),
+            floatArrayOf(0.22f, 0.52f, 1.00f),
+            floatArrayOf(0.96f, 0.38f, 0.74f)
+        ) else arrayOf(
+            floatArrayOf(0.45f, 0.92f, 0.98f),
+            floatArrayOf(0.74f, 0.58f, 1.00f),
+            floatArrayOf(0.48f, 0.72f, 1.00f),
+            floatArrayOf(1.00f, 0.62f, 0.84f)
+        )
+        GlowStyle.AURORA -> if (isDark) arrayOf(
+            floatArrayOf(0.06f, 0.94f, 0.78f),
+            floatArrayOf(0.48f, 0.32f, 0.98f),
+            floatArrayOf(0.18f, 0.68f, 1.00f),
+            floatArrayOf(0.44f, 0.96f, 0.88f)
+        ) else arrayOf(
+            floatArrayOf(0.42f, 0.96f, 0.86f),
+            floatArrayOf(0.68f, 0.56f, 1.00f),
+            floatArrayOf(0.48f, 0.80f, 1.00f),
+            floatArrayOf(0.64f, 0.98f, 0.92f)
+        )
+        GlowStyle.SUNSET -> if (isDark) arrayOf(
+            floatArrayOf(1.00f, 0.54f, 0.26f),
+            floatArrayOf(0.98f, 0.28f, 0.56f),
+            floatArrayOf(1.00f, 0.78f, 0.34f),
+            floatArrayOf(0.62f, 0.36f, 0.96f)
+        ) else arrayOf(
+            floatArrayOf(1.00f, 0.70f, 0.48f),
+            floatArrayOf(1.00f, 0.54f, 0.72f),
+            floatArrayOf(1.00f, 0.86f, 0.56f),
+            floatArrayOf(0.76f, 0.60f, 1.00f)
+        )
+        GlowStyle.EMERALD -> if (isDark) arrayOf(
+            floatArrayOf(0.06f, 0.88f, 0.54f),
+            floatArrayOf(0.08f, 0.74f, 0.78f),
+            floatArrayOf(0.32f, 0.96f, 0.66f),
+            floatArrayOf(0.14f, 0.58f, 0.44f)
+        ) else arrayOf(
+            floatArrayOf(0.38f, 0.94f, 0.70f),
+            floatArrayOf(0.42f, 0.86f, 0.88f),
+            floatArrayOf(0.56f, 0.98f, 0.76f),
+            floatArrayOf(0.46f, 0.80f, 0.64f)
+        )
+        GlowStyle.MONOCHROME -> if (isDark) arrayOf(
+            floatArrayOf(0.82f, 0.88f, 0.96f),
+            floatArrayOf(0.58f, 0.64f, 0.74f),
+            floatArrayOf(0.96f, 0.98f, 1.00f),
+            floatArrayOf(0.44f, 0.50f, 0.60f)
+        ) else arrayOf(
+            floatArrayOf(0.72f, 0.78f, 0.88f),
+            floatArrayOf(0.86f, 0.90f, 0.96f),
+            floatArrayOf(0.60f, 0.68f, 0.78f),
+            floatArrayOf(0.94f, 0.96f, 1.00f)
+        )
+        GlowStyle.CUSTOM -> {
+            val c1 = Color(config.customGlowColor1)
+            val c2 = Color(config.customGlowColor2)
+            val c3 = Color(config.customGlowColor3)
+            arrayOf(
+                c1.toFloatArray(),
+                c2.toFloatArray(),
+                c3.toFloatArray(),
+                Color(
+                    red = ((c1.red + c3.red) * 0.5f).coerceIn(0f, 1f),
+                    green = ((c1.green + c3.green) * 0.5f).coerceIn(0f, 1f),
+                    blue = ((c1.blue + c3.blue) * 0.5f).coerceIn(0f, 1f)
+                ).toFloatArray()
+            )
+        }
+    }
 }
 
 fun Modifier.organicEdgeGlow(
-    style: GlowStyle,
+    config: BudsConfig,
     isDark: Boolean,
+    dynamicColors: Triple<Color, Color, Color>? = null,
     progressProvider: () -> Float,
     timeProvider: () -> Float
 ): Modifier = this.drawWithCache {
-    val palette = glowPalette(style, isDark)
+    val palette = glowPalette(config, isDark, dynamicColors)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = RuntimeShader(ORGANIC_EDGE_GLOW_AGSL)
         val brush = ShaderBrush(shader)
@@ -256,11 +308,12 @@ fun Modifier.organicEdgeGlow(
 }
 
 fun Modifier.cinematicCardMesh(
-    style: GlowStyle,
+    config: BudsConfig,
     isDark: Boolean,
+    dynamicColors: Triple<Color, Color, Color>? = null,
     timeProvider: () -> Float
 ): Modifier = this.drawWithCache {
-    val palette = glowPalette(style, isDark)
+    val palette = glowPalette(config, isDark, dynamicColors)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = RuntimeShader(CARD_MESH_BG_AGSL)
         val brush = ShaderBrush(shader)

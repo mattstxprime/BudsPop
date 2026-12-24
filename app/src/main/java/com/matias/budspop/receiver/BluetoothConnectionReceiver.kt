@@ -17,6 +17,7 @@ import com.matias.budspop.battery.BluetoothBatteryCache
 import com.matias.budspop.battery.BluetoothClassFilter
 import com.matias.budspop.data.BudsPrefs
 import com.matias.budspop.data.DismissMode
+import com.matias.budspop.data.GlowStyle
 import com.matias.budspop.data.ThemeMode
 import com.matias.budspop.overlay.OverlayController
 import com.matias.budspop.service.BudsMonitorService
@@ -54,6 +55,11 @@ class BluetoothConnectionReceiver : BroadcastReceiver() {
             }
             if (intent.hasExtra("enable_blur")) {
                 overrideConfig = overrideConfig.copy(enableBlurEffect = intent.getBooleanExtra("enable_blur", true))
+            }
+            val glowArg = intent.getStringExtra("glow_style")
+            if (glowArg != null) {
+                val parsedGlow = runCatching { GlowStyle.valueOf(glowArg.uppercase()) }.getOrNull()
+                if (parsedGlow != null) overrideConfig = overrideConfig.copy(glowStyle = parsedGlow)
             }
 
             val left = intent.getIntExtra("left", -1).takeIf { it in 0..100 }

@@ -83,10 +83,10 @@ class BudsMonitorService : Service() {
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Servicio BudsPop",
+            getString(R.string.service_channel_name),
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Mantiene activa la detección de auriculares Bluetooth"
+            description = getString(R.string.service_channel_desc)
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -109,8 +109,8 @@ class BudsMonitorService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_fg)
-            .setContentTitle("BudsPop")
-            .setContentText("BudsPop · Esperando conexión Bluetooth")
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.service_notif_text))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)

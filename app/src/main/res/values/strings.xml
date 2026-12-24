@@ -1,4 +1,100 @@
 <resources>
     <string name="app_name">BudsPop</string>
     <string name="notification_listener_label">BudsPop Fast Pair Bridge</string>
+
+    <!-- Service -->
+    <string name="service_channel_name">BudsPop Service</string>
+    <string name="service_channel_desc">Keeps Bluetooth earbuds detection active</string>
+    <string name="service_notif_text">BudsPop · Waiting for Bluetooth connection</string>
+
+    <!-- Overlay -->
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="battery_left">Left (L)</string>
+    <string name="battery_right">Right (R)</string>
+    <string name="battery_case">Case</string>
+    <string name="battery_label">Battery</string>
+
+    <!-- Settings Header & Status -->
+    <string name="settings_subtitle">ColorOS popup &amp; edge lighting</string>
+    <string name="status_connected_subtitle">Earbuds connected • %1$s</string>
+    <string name="status_last_device">Last connected device: %1$s</string>
+    <string name="status_reading_battery">Reading real battery…</string>
+    <string name="status_battery_summary">L %1$s  •  R %2$s  •  Case %3$s</string>
+    <string name="btn_preview_overlay">Preview Fullscreen Overlay</string>
+
+    <!-- Card Background -->
+    <string name="section_card_bg">Card Background (ColorOS Style)</string>
+    <string name="btn_pick_media">Choose Background Video (.mp4 / .webm) or Image</string>
+    <string name="media_default_shader">Built-in Cinematic Shader</string>
+    <string name="media_mode_shader">Cinematic Background (Default)</string>
+    <string name="media_mode_video">Video Loop (.mp4 / .webm)</string>
+    <string name="media_mode_image">Image (.png / .webp / .gif)</string>
+    <string name="cd_reset">Reset</string>
+
+    <!-- Overlay Effects & Colors -->
+    <string name="section_bg_effects">Overlay Background Effects</string>
+    <string name="aura_toggle_title">Edge Aura Effect</string>
+    <string name="aura_toggle_desc">Iridescent perimeter glow and water ripple</string>
+    <string name="blur_toggle_title">Background Blur Effect</string>
+    <string name="blur_toggle_desc">Progressive bottom-up blur over the screen</string>
+    <string name="blur_intensity">Blur intensity</string>
+
+    <string name="section_glow_colors">Lighting Colors</string>
+    <string name="glow_dynamic_title">Material You Dynamic Colors</string>
+    <string name="glow_dynamic_desc">Use your wallpaper system palette for Aura &amp; Ripple</string>
+    <string name="glow_presets_label">Color presets</string>
+    <string name="glow_preset_apple">Apple Intelligence</string>
+    <string name="glow_preset_aurora">Cyan / Violet Aurora</string>
+    <string name="glow_preset_sunset">Warm Sunset</string>
+    <string name="glow_preset_emerald">Emerald</string>
+    <string name="glow_preset_monochrome">Monochrome / Glass</string>
+    <string name="glow_preset_custom">Custom</string>
+    <string name="glow_custom_primary">Primary</string>
+    <string name="glow_custom_secondary">Secondary</string>
+    <string name="glow_custom_accent">Accent</string>
+
+    <!-- Timing & Behavior -->
+    <string name="section_timing_appearance">Timing &amp; Appearance</string>
+    <string name="reveal_speed_label">Lighting reveal speed</string>
+    <string name="data_delay_label">Data reveal delay</string>
+    <string name="theme_label">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="language_label">Language</string>
+    <string name="lang_system">System</string>
+    <string name="card_opacity_label">Overlay opacity</string>
+    <string name="dismiss_behavior_label">Dismiss behavior</string>
+    <string name="dismiss_timer">Auto Timer</string>
+    <string name="dismiss_interact">Until Interaction</string>
+    <string name="dismiss_duration_after_data">Duration after data appears</string>
+    <string name="dismiss_interact_desc">The card stays open until you tap the screen or swipe down.</string>
+
+    <!-- Audio & Sounds -->
+    <string name="section_audio">Audio &amp; Sounds</string>
+    <string name="phone_chime_title">Confirmation sound on phone</string>
+    <string name="phone_chime_desc">Plays through the phone speaker even when earbuds are connected</string>
+    <string name="phone_chime_volume">Chime volume</string>
+    <string name="phone_chime_default_btn">Built-in chime (Pick audio)</string>
+    <string name="video_audio_title">Background video audio (earbuds only)</string>
+    <string name="video_audio_desc">Muted on phone speaker; plays only when Bluetooth earbuds are connected</string>
+
+    <!-- Bluetooth Devices -->
+    <string name="section_bt_devices">Bluetooth Devices</string>
+    <string name="bt_devices_desc">Only enabled earbuds trigger the popup. Speakers and car audio are ignored automatically.</string>
+    <string name="bt_no_devices">No paired devices found.</string>
+    <string name="bt_grant_for_devices">Grant Bluetooth permission to list your devices.</string>
+    <string name="bt_cat_earbuds">Earbuds</string>
+    <string name="bt_cat_speaker">Speaker</string>
+    <string name="bt_cat_car">Car Audio</string>
+    <string name="bt_cat_other">Other device</string>
+
+    <!-- Permissions -->
+    <string name="section_permissions">System Permissions</string>
+    <string name="perm_overlay">Floating Window (Overlay)</string>
+    <string name="perm_bluetooth">Bluetooth Connect</string>
+    <string name="perm_nls">Fast Pair Reader (L / R / Case)</string>
+    <string name="perm_active">Active</string>
+    <string name="perm_grant">Grant</string>
 </resources>

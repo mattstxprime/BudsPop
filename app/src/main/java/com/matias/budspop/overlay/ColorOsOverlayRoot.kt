@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,8 +73,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,6 +92,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import com.matias.budspop.R
 import com.matias.budspop.audio.AudioRouter
 import com.matias.budspop.battery.BatteryState
 import com.matias.budspop.battery.BatteryStateRepository
@@ -124,6 +128,12 @@ fun ColorOsOverlayRoot(
     }
 
     val accent = colorScheme.primary
+    val dynamicGlowTriple = Triple(colorScheme.primary, colorScheme.secondary, colorScheme.tertiary)
+    val configuration = LocalConfiguration.current
+    val screenHeightDp = configuration.screenHeightDp
+    val screenWidthDp = configuration.screenWidthDp
+    val cardHeight = (screenHeightDp * 0.38f).coerceIn(220f, 340f).dp
+    val horizontalPad = if (screenWidthDp >= 600) 24.dp else 14.dp
 
     // Observe unified live StateFlow so real L/R/Case updates appear in real time
     val liveState by BatteryStateRepository.batteryFlow.collectAsState()
@@ -150,24 +160,26 @@ fun ColorOsOverlayRoot(
     LaunchedEffect(Unit) {
         withFrameNanos { }
         Log.d("BudsPopTrigger", "Animation started for '${effectiveBattery.deviceName}'")
+        val revealMs = config.revealDurationMs.toInt().coerceIn(300, 1500)
         launch {
             shaderProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = revealMs, easing = FastOutSlowInEasing)
             )
         }
         launch {
+            val springStiffness = (320f * (750f / revealMs.toFloat())).coerceIn(110f, 450f)
             enterProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = 0.74f,
-                    stiffness = 175f
+                    stiffness = springStiffness
                 )
             )
         }
         launch {
-            // 4-second intentional reveal delay for both device name & real battery data
-            delay(4000L)
+            val delayMs = config.dataDelayMs.coerceIn(0L, 5000L)
+            if (delayMs > 0L) delay(delayMs)
             infoRevealed = true
         }
         val startNanos = withFrameNanos { it }
@@ -181,10 +193,9 @@ fun ColorOsOverlayRoot(
         }
     }
 
-    LaunchedEffect(config.dismissMode, config.displayDurationMs) {
+    LaunchedEffect(config.dismissMode, config.displayDurationMs, config.dataDelayMs) {
         if (config.dismissMode == DismissMode.AUTO_TIMER) {
-            // Wait 4s reveal delay + configured display duration AFTER info appears
-            delay(4000L + config.displayDurationMs)
+            delay(config.dataDelayMs.coerceIn(0L, 5000L) + config.displayDurationMs)
             if (!isDismissing) {
                 isDismissing = true
                 launch { shaderProgress.animateTo(0f, tween(240)) }
@@ -217,8 +228,9 @@ fun ColorOsOverlayRoot(
                 .then(
                     if (config.enableAuraEffect) {
                         Modifier.organicEdgeGlow(
-                            style = config.glowStyle,
+                            config = config,
                             isDark = isDark,
+                            dynamicColors = dynamicGlowTriple,
                             progressProvider = { shaderProgress.value.coerceIn(0f, 1f) },
                             timeProvider = { shaderTime }
                         )
@@ -226,13 +238,14 @@ fun ColorOsOverlayRoot(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            // Layer 1: ColorOS-style floating video/glass card anchored at bottom
+            // Layer 1: Adaptive ColorOS-style floating video/glass card anchored at bottom
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 420.dp)
                     .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
-                    .height(332.dp)
+                    .padding(horizontal = horizontalPad, vertical = 14.dp)
+                    .height(cardHeight)
                     .graphicsLayer {
                         val p = enterProgress.value
                         val clamped = p.coerceAtLeast(0f)
@@ -267,6 +280,7 @@ fun ColorOsOverlayRoot(
                 CardBackgroundMediaLayer(
                     config = config,
                     isDark = isDark,
+                    dynamicColors = dynamicGlowTriple,
                     isDismissing = isDismissing,
                     timeProvider = { shaderTime },
                     modifier = Modifier.fillMaxSize()
@@ -344,7 +358,7 @@ fun ColorOsOverlayRoot(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Conectado",
+                                    text = stringResource(R.string.status_connected),
                                     color = secondaryText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -375,6 +389,7 @@ fun ColorOsOverlayRoot(
 private fun CardBackgroundMediaLayer(
     config: BudsConfig,
     isDark: Boolean,
+    dynamicColors: Triple<Color, Color, Color>,
     isDismissing: Boolean,
     timeProvider: () -> Float,
     modifier: Modifier = Modifier
@@ -412,8 +427,9 @@ private fun CardBackgroundMediaLayer(
         else -> {
             Box(
                 modifier = modifier.cinematicCardMesh(
-                    style = config.glowStyle,
+                    config = config,
                     isDark = isDark,
+                    dynamicColors = dynamicColors,
                     timeProvider = timeProvider
                 )
             )
@@ -568,7 +584,7 @@ private fun BatteryRowSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BatteryItem(
-                label = "Izq. (L)",
+                label = stringResource(R.string.battery_left),
                 icon = Icons.Rounded.Headphones,
                 percent = batteryState.left,
                 accent = accent,
@@ -577,7 +593,7 @@ private fun BatteryRowSection(
                 modifier = Modifier.weight(1f)
             )
             BatteryItem(
-                label = "Der. (R)",
+                label = stringResource(R.string.battery_right),
                 icon = Icons.Rounded.Headphones,
                 percent = batteryState.right,
                 accent = accent,
@@ -586,7 +602,7 @@ private fun BatteryRowSection(
                 modifier = Modifier.weight(1f)
             )
             BatteryItem(
-                label = "Estuche",
+                label = stringResource(R.string.battery_case),
                 icon = Icons.Rounded.Inventory2,
                 percent = batteryState.case,
                 accent = accent,
@@ -618,7 +634,7 @@ private fun BatteryRowSection(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Batería",
+                    text = stringResource(R.string.battery_label),
                     color = secondaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
@@ -647,7 +663,7 @@ private fun BatteryRowSection(
                 }
             } else {
                 Text(
-                    text = "Conectado",
+                    text = stringResource(R.string.status_connected),
                     color = primaryText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold

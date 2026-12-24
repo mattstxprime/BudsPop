@@ -1,0 +1,100 @@
+<resources>
+    <string name="app_name">BudsPop</string>
+    <string name="notification_listener_label">BudsPop Puente Fast Pair</string>
+
+    <!-- Service -->
+    <string name="service_channel_name">Servicio BudsPop</string>
+    <string name="service_channel_desc">Mantiene activa la detección de auriculares Bluetooth</string>
+    <string name="service_notif_text">BudsPop · Esperando conexión Bluetooth</string>
+
+    <!-- Overlay -->
+    <string name="status_connected">Conectado</string>
+    <string name="status_disconnected">Desconectado</string>
+    <string name="battery_left">Izq. (L)</string>
+    <string name="battery_right">Der. (R)</string>
+    <string name="battery_case">Estuche</string>
+    <string name="battery_label">Batería</string>
+
+    <!-- Settings Header & Status -->
+    <string name="settings_subtitle">Pop-up ColorOS e iluminación perimetral</string>
+    <string name="status_connected_subtitle">Auriculares conectados • %1$s</string>
+    <string name="status_last_device">Último dispositivo conectado: %1$s</string>
+    <string name="status_reading_battery">Leyendo batería real…</string>
+    <string name="status_battery_summary">Izq. %1$s  •  Der. %2$s  •  Estuche %3$s</string>
+    <string name="btn_preview_overlay">Probar Overlay en Pantalla Completa</string>
+
+    <!-- Card Background -->
+    <string name="section_card_bg">Fondo de la Tarjeta (Estilo ColorOS)</string>
+    <string name="btn_pick_media">Elegir Video de Fondo (.mp4 / .webm) o Imagen</string>
+    <string name="media_default_shader">Shader Cinematográfico Integrado</string>
+    <string name="media_mode_shader">Fondo Cinematográfico (Por defecto)</string>
+    <string name="media_mode_video">Video Loop (.mp4 / .webm)</string>
+    <string name="media_mode_image">Imagen (.png / .webp / .gif)</string>
+    <string name="cd_reset">Restablecer</string>
+
+    <!-- Overlay Effects & Colors -->
+    <string name="section_bg_effects">Efecto de fondo del overlay</string>
+    <string name="aura_toggle_title">Efecto Aura en los bordes</string>
+    <string name="aura_toggle_desc">Resplandor iridiscente perimetral y onda de agua</string>
+    <string name="blur_toggle_title">Efecto Difuminado de fondo</string>
+    <string name="blur_toggle_desc">Despliegue progresivo desde abajo sobre la pantalla</string>
+    <string name="blur_intensity">Intensidad del difuminado</string>
+
+    <string name="section_glow_colors">Colores de iluminación</string>
+    <string name="glow_dynamic_title">Colores dinámicos (Material You)</string>
+    <string name="glow_dynamic_desc">Usa la paleta de tu fondo de pantalla en el Aura y la onda</string>
+    <string name="glow_presets_label">Paletas predefinidas</string>
+    <string name="glow_preset_apple">Apple Intelligence</string>
+    <string name="glow_preset_aurora">Aurora Cian/Violeta</string>
+    <string name="glow_preset_sunset">Atardecer Cálido</string>
+    <string name="glow_preset_emerald">Esmeralda</string>
+    <string name="glow_preset_monochrome">Monocromático / Cristal</string>
+    <string name="glow_preset_custom">Personalizado</string>
+    <string name="glow_custom_primary">Color 1</string>
+    <string name="glow_custom_secondary">Color 2</string>
+    <string name="glow_custom_accent">Color 3</string>
+
+    <!-- Timing & Behavior -->
+    <string name="section_timing_appearance">Tiempos y Apariencia</string>
+    <string name="reveal_speed_label">Velocidad de despliegue</string>
+    <string name="data_delay_label">Retraso para mostrar datos</string>
+    <string name="theme_label">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="language_label">Idioma</string>
+    <string name="lang_system">Sistema</string>
+    <string name="card_opacity_label">Opacidad del overlay</string>
+    <string name="dismiss_behavior_label">Comportamiento de cierre</string>
+    <string name="dismiss_timer">Temporizador</string>
+    <string name="dismiss_interact">Al interactuar</string>
+    <string name="dismiss_duration_after_data">Duración tras mostrar datos</string>
+    <string name="dismiss_interact_desc">La tarjeta permanecerá abierta hasta que toques la pantalla o deslices hacia abajo.</string>
+
+    <!-- Audio & Sounds -->
+    <string name="section_audio">Audio y Sonidos</string>
+    <string name="phone_chime_title">Sonido de confirmación en el teléfono</string>
+    <string name="phone_chime_desc">Suena por el altavoz del teléfono aunque los auriculares estén conectados</string>
+    <string name="phone_chime_volume">Volumen del tono</string>
+    <string name="phone_chime_default_btn">Tono integrado (Elegir audio)</string>
+    <string name="video_audio_title">Audio del video de fondo (solo auriculares)</string>
+    <string name="video_audio_desc">Silenciado en el altavoz del teléfono; solo suena al conectarse por Bluetooth</string>
+
+    <!-- Bluetooth Devices -->
+    <string name="section_bt_devices">Dispositivos Bluetooth</string>
+    <string name="bt_devices_desc">Solo los auriculares permitidos disparan el pop-up. Los altavoces y autos se ignoran automáticamente.</string>
+    <string name="bt_no_devices">No hay dispositivos vinculados.</string>
+    <string name="bt_grant_for_devices">Concede permiso de Bluetooth para ver tus dispositivos.</string>
+    <string name="bt_cat_earbuds">Auriculares</string>
+    <string name="bt_cat_speaker">Altavoz / Parlante</string>
+    <string name="bt_cat_car">Audio de Auto</string>
+    <string name="bt_cat_other">Otro dispositivo</string>
+
+    <!-- Permissions -->
+    <string name="section_permissions">Permisos del Sistema</string>
+    <string name="perm_overlay">Ventana flotante (Overlay)</string>
+    <string name="perm_bluetooth">Conexión Bluetooth</string>
+    <string name="perm_nls">Lector Fast Pair (L / R / Estuche)</string>
+    <string name="perm_active">Activo</string>
+    <string name="perm_grant">Conceder</string>
+</resources>
