@@ -246,6 +246,11 @@ object BluetoothClassFilter {
         BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
     )
 
+    fun isBlockedSpeakerOrCar(btClass: BluetoothClass?): Boolean {
+        if (btClass == null) return false
+        return btClass.deviceClass in BLOCKED_DEVICE_CLASSES
+    }
+
     fun isHeadphoneOrEarbuds(btClass: BluetoothClass?): Boolean {
         if (btClass == null) return false
         if (btClass.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) return false

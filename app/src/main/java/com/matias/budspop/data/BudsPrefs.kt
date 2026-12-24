@@ -134,11 +134,22 @@ class BudsPrefs(context: Context) {
         if (id != null && id in config.blockedDevices) return false
         if (id != null && id in config.allowedDevices) return true
 
-        return if (rawClassInt != null) {
-            BluetoothClassFilter.isHeadphoneOrEarbudsInt(rawClassInt)
-        } else {
-            BluetoothClassFilter.isHeadphoneOrEarbuds(btClass)
+        if (rawClassInt != null) {
+            return BluetoothClassFilter.isHeadphoneOrEarbudsInt(rawClassInt)
         }
+        if (BluetoothClassFilter.isBlockedSpeakerOrCar(btClass)) return false
+        if (BluetoothClassFilter.isHeadphoneOrEarbuds(btClass)) return true
+
+        // Dual-mode / BLE ACL_CONNECTED can report UNCATEGORIZED (0x1F00) before SDP completes:
+        // allow known earbud/headphone names as long as they are not a blocked speaker/car class.
+        val n = name.orEmpty()
+        return n.contains("Buds", ignoreCase = true) ||
+            n.contains("Pod", ignoreCase = true) ||
+            n.contains("Headphone", ignoreCase = true) ||
+            n.contains("Earbud", ignoreCase = true) ||
+            n.contains("Auricular", ignoreCase = true) ||
+            n.contains("TWS", ignoreCase = true) ||
+            (config.targetDeviceName.isNotBlank() && n.contains(config.targetDeviceName, ignoreCase = true))
     }
 
     fun saveDetailedBattery(deviceKey: String, left: Int?, right: Int?, case: Int?) {
